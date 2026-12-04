@@ -14,7 +14,11 @@
   var manual = $('#manual');
   var code = $('#code');
   var camMsg = $('#cam-msg');
-  var last = { code: '', at: 0 };
+  var RESET_MS = 10000; // un résultat reste affiché 10 s, puis l'écran redevient neutre
+  var REARM_MS = 2000; // un billet n'est relu qu'après avoir quitté la caméra au moins ce temps
+  var RETRY_MS = 4000; // après un échec, nouvel essai du même billet
+  var last = { code: '', at: 0, failed: false };
+  var resetTimer = 0;
   var busy = false;
   var running = false;
   var detector = 'BarcodeDetector' in window ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
@@ -22,6 +26,14 @@
   var ctx = canvas.getContext('2d', { willReadFrequently: true });
   var audio = null;
   if (!eventSel || !camBtn) return; // aucun concert à scanner : rien à brancher
+  var idle = { title: title.textContent, detail: detail.textContent }; // le « PRÊT » écrit dans la page
+
+  // Efface le résultat : un message qui traîne pourrait passer pour celui de la personne suivante.
+  function reset() {
+    panel.className = 'scan-result';
+    title.textContent = idle.title;
+    detail.textContent = idle.detail;
+  }
 
   function beep(ok) {
     try {
@@ -49,6 +61,8 @@
   };
 
   function show(res) {
+    clearTimeout(resetTimer);
+    resetTimer = setTimeout(reset, RESET_MS);
     var l = LABELS[res.result] || ['ERREUR', 'bad'];
     panel.className = 'scan-result ' + l[1];
     title.textContent = l[0];
@@ -71,8 +85,16 @@
 
   function submit(raw, force) {
     var now = Date.now();
-    if (!force && raw === last.code && now - last.at < 4000) return Promise.resolve();
-    last = { code: raw, at: now };
+    if (!force && raw === last.code) {
+      if (last.failed) {
+        if (now - last.at < RETRY_MS) return Promise.resolve();
+      } else if (now - last.at < REARM_MS) {
+        // Toujours le même billet devant la caméra : on ne le renvoie pas, sinon « OK » vire à « DÉJÀ ENTRÉ ».
+        last.at = now;
+        return Promise.resolve();
+      }
+    }
+    var sent = (last = { code: raw, at: now, failed: false });
     busy = true;
     return fetch('/api/scan', {
       method: 'POST',
@@ -80,9 +102,18 @@
       body: JSON.stringify({ code: raw, eventId: parseInt(eventSel.value, 10) }),
     })
       .then(function (r) { return r.json(); })
-      .then(show)
-      .catch(function () { show({ result: 'error' }); })
-      .then(function () { busy = false; });
+      .then(function (res) {
+        sent.failed = !LABELS[res.result];
+        show(res);
+      })
+      .catch(function () {
+        sent.failed = true;
+        show({ result: 'error' });
+      })
+      .then(function () {
+        if (!sent.failed) sent.at = Date.now(); // la caméra était en pause pendant l'envoi
+        busy = false;
+      });
   }
 
   // Compteur d'entrées : chargé à l'ouverture, au changement de concert, et rafraîchi (autres portes / autres scanners).

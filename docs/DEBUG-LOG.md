@@ -79,6 +79,12 @@ avec les clés de test de Cloudflare (aucune violation, achat factice complet).
 164 tests au total.
 Confirmé en réel après déploiement (2026-12-04) : achat Mollie en mode test réussi sur le site public, Turnstile actif, commande payée et billets émis.
 
+## Passe 7 — premier essai du scanner à la porte
+Retour d'usage : le résultat reste à l'écran, on ne sait plus à qui il correspond. Il s'efface maintenant après 10 s (l'historique reste).
+Trouvé au passage : un billet laissé devant la caméra était renvoyé toutes les 4 s, « OK » devenant « DÉJÀ ENTRÉ ». Il n'est plus relu tant
+qu'il reste dans le champ (nouvelle lecture après 2 s hors champ ; après un échec, nouvel essai à 4 s).
+5 essais dans `test/scanner-client.node.mjs` (4 échouaient avec l'ancien script) ; effacement vérifié dans le navigateur en 375 px.
+
 ## Non vérifié en réel (aucun accès aux comptes — à faire à la recette)
 - Mollie en `live_…`, remboursement et notification en réel ; vrai Stripe : testés contre des **API simulées** qui vérifient le contenu exact des requêtes.
 - Cloudflare Access : la connexion fonctionne en réel ; les rejets (en-têtes forgés, `alg:none`, JWT invalide, config absente) sont couverts par les tests.

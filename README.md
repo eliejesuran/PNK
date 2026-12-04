@@ -41,7 +41,7 @@ En local, `/admin` s'ouvre directement (identité `dev@pnk.local`, propriétaire
 Ces deux facilités sont **désactivées automatiquement** hors `ENVIRONMENT=development` et hors `localhost`.
 
 ```bash
-npm run check    # typecheck + 164 tests (vrai runtime Workers, vraie base D1 locale)
+npm run check    # typecheck + 169 tests (vrai runtime Workers, vraie base D1 locale ; script du scanner sous Node)
 ```
 
 ## Déployer

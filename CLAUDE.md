@@ -19,7 +19,7 @@ Cloudflare Workers + D1 (SQLite) · Hono (+ JSX serveur `hono/jsx`, pas de React
 npm run dev                 # wrangler dev (http://localhost:8787) ; copier .dev.vars.example -> .dev.vars d'abord
 npm run db:reset:local      # migrations + données de démo (seed/dev.sql) — LOCAL uniquement
 npm run check               # tsc --noEmit + vitest run  → DOIT être vert avant tout commit
-npm run test                # vitest seul (≈ 5 s)
+npm run test                # vitest (≈ 5 s) puis les essais du script du scanner (node --test)
 npm run build:assets        # recopie polices + jsQR dans public/assets (les fichiers copiés sont commités)
 npx wrangler d1 migrations apply DB --remote   # prod : voir docs/DEPLOY.md
 ```
@@ -44,7 +44,7 @@ npx wrangler d1 migrations apply DB --remote   # prod : voir docs/DEPLOY.md
 | `src/i18n/` | `fr.ts` (référence, définit `Dict`), `en.ts`, `nl.ts`, `index.ts` (`t()`, `pickLang`) |
 | `migrations/` | `0001_init.sql` schéma complet ; `0002` petit texte des catégories, `0003` n° d'entreprise, `0004` `provider_closed`, `0005` `provider_error`. **Ne jamais modifier une migration déjà publiée : en ajouter une** |
 | `public/` | assets statiques (servis avant le Worker) : `pnk.css`, `app.js`, `scan.js`, polices, jsQR |
-| `test/` | `unit`, `flow` (achat), `admin`, `payments-mail`, `mollie`, `runtime` (contraintes Workers, `SITE_ROLE`), `invariants` (chaos), `qr-decode` |
+| `test/` | `unit`, `flow` (achat), `admin`, `payments-mail`, `mollie`, `runtime` (contraintes Workers, `SITE_ROLE`), `invariants` (chaos), `qr-decode` ; `scanner-client.node.mjs` (script du scanner, lancé par Node avec horloge simulée) |
 
 ## Invariants et règles (à ne pas casser)
 1. **Argent en centimes (entiers)**, prix TTC, TVA extraite du TTC (`splitVat`). Dates en UTC ISO, affichées dans `settings.timezone`.
@@ -97,19 +97,20 @@ Site statique cliquable : https://eliejesuran.github.io/PNK/ — branche `gh-pag
 - [x] Catégories de places : nom FR/EN/NL, prix, quota, vente en ligne oui/non, **petit texte**. **NIP = « Not Very Important Person » = invitations gratuites, jamais en vente en ligne** (créé à prix 0 et `online = 0` par le formulaire de concert ; généré via *Caisse / invités → Invitation gratuite*). Back-office : tableau de bord (KPI, courbe, canaux, remplissage), concerts (+ Standard/NIP/types libres, publier, dupliquer, annuler),
       salles, commandes (recherche, remboursement, renvoi d'email), caisse/invités (impression directe), rapports + exports CSV,
       réglages, équipe (3 rôles), journal d'audit.
-- [x] Scanner d'entrée (caméra BarcodeDetector/jsQR + saisie manuelle, anti double passage atomique, compteur).
+- [x] Scanner d'entrée (caméra BarcodeDetector/jsQR + saisie manuelle, anti double passage atomique, compteur). Le résultat s'efface après 10 s ; un billet resté devant la caméra n'est lu qu'une fois (relu après 2 s hors champ ; réessai à 4 s après un échec).
 - [x] Sécurité : Cloudflare Access (JWT RS256) + rôles, CSP, CSRF, anti-abus (limiteur + Turnstile optionnel), audit.
 - [x] 3 langues publiques, style punk, responsive (vérifié en mobile 375 px).
-- [x] 164 tests verts ; `tsc` strict propre.
+- [x] 164 tests vitest + 5 essais du scanner verts ; `tsc` strict propre.
 
-**État du déploiement de test (workers.dev, au 2026-12-04)** : les deux Workers sont déployés (`billets` public, `pnk` back-office derrière Access), base D1 (EU) migrée jusqu'à `0005`, configuration de l'organisation, salles, secrets posés sur chaque Worker, Turnstile actif sur le site public. **Premier achat réel réussi** (Mollie en mode test : commande payée, billets émis, facture numérotée). Emails non envoyés tant qu'il n'y a pas de domaine (restent dans `email_outbox`). Ensuite : essai du scanner et d'un remboursement, domaine + emails, textes légaux, remise à zéro des commandes d'essai avant la vente.
+**État du déploiement de test (workers.dev, au 2026-12-04)** : les deux Workers sont déployés (`billets` public, `pnk` back-office derrière Access), base D1 (EU) migrée jusqu'à `0005`, configuration de l'organisation, salles, secrets posés sur chaque Worker, Turnstile actif sur le site public. **Premier achat réel réussi** (Mollie en mode test : commande payée, billets émis, facture numérotée). Emails non envoyés tant qu'il n'y a pas de domaine (restent dans `email_outbox`). Scanner essayé par le propriétaire sur téléphone (retour « message qui reste » traité, à redéployer). Ensuite : essai d'un remboursement, domaine + emails, textes légaux, remise à zéro des commandes d'essai avant la vente.
 
 **Vérification en réel** (je n'ai pas accès aux comptes : le propriétaire fait les essais), voir `docs/DEPLOY.md` §Recette :
 - [x] 2026-12-04 : achat Mollie en mode `test_…` sur le site public, widget et contrôle Turnstile.
 - [x] Connexion au back-office par Cloudflare Access (vrai JWT), constatée par le propriétaire.
 - [ ] Paiement avec une clé `live_…`, Apple Pay / Google Pay / Bancontact ; remboursement Mollie ; livraison de la notification `/webhooks/mollie` (à lire dans le tableau de bord Mollie).
 - [ ] Envoi réel via Cloudflare Email Service (domaine à activer) ; rendu de l'email dans Gmail/Outlook/Apple Mail.
-- [ ] Scan caméra sur un vrai téléphone (iOS Safari = jsQR ; Android Chrome = BarcodeDetector) ; impression papier réelle.
+- [x] 2026-12-04 : scan sur le téléphone du propriétaire.
+- [ ] Scan sur les deux familles de téléphones (iOS Safari = jsQR ; Android Chrome = BarcodeDetector) ; impression papier réelle.
 
 **À faire / idées (non bloquant)** — priorisées dans `docs/QUESTIONS.md`
 - [ ] Notes de crédit numérotées pour les remboursements (aujourd'hui : facture marquée « remboursée »).

@@ -15,7 +15,7 @@
     "db:reset:local": "rm -rf .wrangler/state && npm run db:migrate:local && npm run db:seed:local",
     "build:assets": "node scripts/build-assets.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run && node --test test/scanner-client.node.mjs",
     "check": "npm run typecheck && npm run test",
     "deploy": "npm run check && wrangler deploy -c wrangler.local.jsonc && if [ -f wrangler.public.local.jsonc ]; then wrangler deploy -c wrangler.public.local.jsonc; fi",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc"
