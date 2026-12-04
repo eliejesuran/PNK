@@ -24,7 +24,7 @@ Stockées : nom, email, (société/adresse de facturation si fournis), empreinte
 
 ## Limites connues
 - Un QR code est transmissible : le premier qui passe, passe (à décider : billets nominatifs ? voir QUESTIONS.md).
-- Le comportement face au vrai Cloudflare Access et au vrai Mollie / Stripe est testé par simulation, pas en réel (recette dans `docs/DEPLOY.md`).
+- Vérifiés en réel : la connexion par Cloudflare Access, un achat Mollie en mode test et Turnstile. Le reste (vrais paiements, remboursement, Stripe) n'est testé que par simulation (recette dans `docs/DEPLOY.md`).
 - `npm audit` signale des alertes dans l'outillage de développement (wrangler/miniflare), **pas** dans le code déployé (`npm audit --omit=dev` : 0).
 
 ## Signaler une faille

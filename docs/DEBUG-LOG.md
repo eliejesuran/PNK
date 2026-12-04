@@ -77,9 +77,10 @@ ordinaires, qui acceptent n'importe quel `this`.
 Ajout dans la même passe : `SITE_ROLE` (site public et back-office sur deux Workers sans domaine) ; widget Turnstile vérifié en local sous la CSP
 avec les clés de test de Cloudflare (aucune violation, achat factice complet).
 164 tests au total.
+Confirmé en réel après déploiement (2026-12-04) : achat Mollie en mode test réussi sur le site public, Turnstile actif, commande payée et billets émis.
 
 ## Non vérifié en réel (aucun accès aux comptes — à faire à la recette)
-- Vrai Mollie après la correction de la passe 6 (à confirmer après déploiement) et vrai Stripe : testés contre des **API simulées** qui vérifient le contenu exact des requêtes.
-- Vrai JWT Cloudflare Access : seuls les rejets (en-têtes forgés, `alg:none`, JWT invalide, config absente) sont testés.
+- Mollie en `live_…`, remboursement et notification en réel ; vrai Stripe : testés contre des **API simulées** qui vérifient le contenu exact des requêtes.
+- Cloudflare Access : la connexion fonctionne en réel ; les rejets (en-têtes forgés, `alg:none`, JWT invalide, config absente) sont couverts par les tests.
 - Vrai envoi d'email (Cloudflare Email Service / Resend) et rendu dans les clients mail.
 - Caméra sur vrai téléphone ; impression papier ; performance CPU sur le plan Workers gratuit.

@@ -102,12 +102,12 @@ Site statique cliquable : https://eliejesuran.github.io/PNK/ — branche `gh-pag
 - [x] 3 langues publiques, style punk, responsive (vérifié en mobile 375 px).
 - [x] 164 tests verts ; `tsc` strict propre.
 
-**État du déploiement de test (workers.dev, au 2026-12-04)** : Worker `pnk` déployé et derrière Access (back-office vérifié par le propriétaire), base D1 (EU) migrée jusqu'à `0005`, configuration de l'organisation, salles, secrets `HASH_SECRET`, `BOOTSTRAP_OWNERS`, `MOLLIE_API_KEY`. Le premier essai de paiement réel a échoué (bug `fetch`, corrigé). **À faire par le propriétaire** : `npm run deploy` (crée aussi le Worker public `billets`), secrets de `billets`, widget Turnstile, nouvel achat de test. Ensuite : domaine + emails, remise à zéro des commandes d'essai avant la vente.
+**État du déploiement de test (workers.dev, au 2026-12-04)** : les deux Workers sont déployés (`billets` public, `pnk` back-office derrière Access), base D1 (EU) migrée jusqu'à `0005`, configuration de l'organisation, salles, secrets posés sur chaque Worker, Turnstile actif sur le site public. **Premier achat réel réussi** (Mollie en mode test : commande payée, billets émis, facture numérotée). Emails non envoyés tant qu'il n'y a pas de domaine (restent dans `email_outbox`). Ensuite : essai du scanner et d'un remboursement, domaine + emails, textes légaux, remise à zéro des commandes d'essai avant la vente.
 
-**Pas vérifié en réel (aucun accès aux comptes)** — à faire au déploiement, voir `docs/DEPLOY.md` §Recette :
-- [ ] Vrai paiement Mollie (clé `test_…`) puis `live_…`, Apple Pay / Google Pay / Bancontact ; notification `/webhooks/mollie` livrée sur l'adresse publique.
-- [ ] Vrai widget Turnstile sur l'adresse publique (vérifié en local avec les clés de test).
-- [ ] Vrai JWT Cloudflare Access (seul le rejet des faux a été testé).
+**Vérification en réel** (je n'ai pas accès aux comptes : le propriétaire fait les essais), voir `docs/DEPLOY.md` §Recette :
+- [x] 2026-12-04 : achat Mollie en mode `test_…` sur le site public, widget et contrôle Turnstile.
+- [x] Connexion au back-office par Cloudflare Access (vrai JWT), constatée par le propriétaire.
+- [ ] Paiement avec une clé `live_…`, Apple Pay / Google Pay / Bancontact ; remboursement Mollie ; livraison de la notification `/webhooks/mollie` (à lire dans le tableau de bord Mollie).
 - [ ] Envoi réel via Cloudflare Email Service (domaine à activer) ; rendu de l'email dans Gmail/Outlook/Apple Mail.
 - [ ] Scan caméra sur un vrai téléphone (iOS Safari = jsQR ; Android Chrome = BarcodeDetector) ; impression papier réelle.
 
