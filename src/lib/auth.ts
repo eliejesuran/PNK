@@ -102,7 +102,8 @@ export function envGaps(env: Env): string[] {
     if (env.BASE_URL?.includes('example.org')) gaps.push('BASE_URL (valeur d’exemple : mets l’URL publique, ou laisse vide pour utiliser l’adresse de la requête)');
     if (!env.MAIL_FROM || env.MAIL_FROM.includes('example.org')) gaps.push('MAIL_FROM (adresse d’expédition des emails)');
     if ((env.MAIL_DRIVER ?? 'cloudflare') === 'resend' && !env.RESEND_API_KEY) gaps.push('RESEND_API_KEY');
-    if (!env.TURNSTILE_SECRET || !env.TURNSTILE_SITE_KEY) gaps.push(env.TURNSTILE_SECRET || env.TURNSTILE_SITE_KEY ? 'Turnstile à moitié configuré : il faut TURNSTILE_SITE_KEY ET TURNSTILE_SECRET (sinon il est ignoré)' : 'Turnstile (anti-robots, recommandé) : TURNSTILE_SITE_KEY et TURNSTILE_SECRET');
+    // Sur l'adresse « back-office seul », les achats du public passent par l'autre adresse : Turnstile se règle là-bas.
+    if (env.SITE_ROLE !== 'backoffice' && (!env.TURNSTILE_SECRET || !env.TURNSTILE_SITE_KEY)) gaps.push(env.TURNSTILE_SECRET || env.TURNSTILE_SITE_KEY ? 'Turnstile à moitié configuré : il faut TURNSTILE_SITE_KEY ET TURNSTILE_SECRET (sinon il est ignoré)' : 'Turnstile (anti-robots, recommandé) : TURNSTILE_SITE_KEY et TURNSTILE_SECRET');
   }
   return gaps;
 }

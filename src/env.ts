@@ -19,6 +19,11 @@ export interface EmailSender {
 export interface Env {
   DB: D1Database;
 
+  /**
+   * Séparation site public / back-office quand on n'a pas de domaine : "public" = aucun back-office ici (404) ;
+   * "backoffice" = adresse protégée par Cloudflare Access, le site public vivant ailleurs. Vide = tout sur une adresse.
+   */
+  SITE_ROLE?: string;
   /** "development" active l'auth locale et le paiement factice. Toute autre valeur = production. */
   ENVIRONMENT?: string;
   /** URL publique sans slash final, ex. https://billets.exemple.org */

@@ -150,6 +150,14 @@ describe('MollieProvider (API simulée)', () => {
     expect('webhookUrl' in JSON.parse(f.calls[1]!.raw)).toBe(false);
   });
 
+  it('refus de notification sans champ précisé (texte seulement) : repli aussi', async () => {
+    const f = fakeFetch((c) =>
+      JSON.parse(c.raw).webhookUrl ? json({ status: 422, title: 'Unprocessable Entity', detail: 'The webhook URL is unreachable from our point of view' }, 422) : created(c),
+    );
+    expect((await new MollieProvider('test_k', f.fn).createCheckout(args)).sessionId).toBe('tr_abc123');
+    expect(f.calls.length).toBe(2);
+  });
+
   it('une autre erreur 422 n’est pas rejouée et ne divulgue pas la clé', async () => {
     const f = fakeFetch(() => json({ status: 422, title: 'Unprocessable Entity', detail: 'The amount is lower than the minimum', field: 'amount' }, 422));
     const err = await new MollieProvider('test_secretkey', f.fn).createCheckout(args).catch((x) => x);

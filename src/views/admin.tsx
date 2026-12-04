@@ -112,11 +112,18 @@ export const DashboardView: FC<{
   eventOptions: { id: number; title: string; starts_at: string }[];
   gaps: string[];
   envGaps: string[];
-}> = ({ a, d, events, types, recent, range, eventId, eventOptions, gaps, envGaps }) => (
+  lastError: { id: number; provider_error: string; created_at: string } | null;
+}> = ({ a, d, events, types, recent, range, eventId, eventOptions, gaps, envGaps, lastError }) => (
   <Shell a={a} title="Tableau de bord">
     <h1>
       Tableau de <em>bord</em>
     </h1>
+    {lastError ? (
+      <div class="alert err" role="alert">
+        Dernier échec de paiement ({dt(a, lastError.created_at)}, <a href={`/admin/orders/${lastError.id}`}>commande #{lastError.id}</a>) :{' '}
+        {lastError.provider_error}
+      </div>
+    ) : null}
     {gaps.length + envGaps.length > 0 ? (
       <div class="todo">
         <b>Avant de vendre pour de vrai, il reste :</b>
@@ -980,6 +987,14 @@ export const OrderDetailView: FC<{
                   <th>Facturation</th>
                   <td>
                     {o.billing_name} {o.billing_vat} <span class="pre">{o.billing_address}</span>
+                  </td>
+                </tr>
+              ) : null}
+              {o.provider_error ? (
+                <tr>
+                  <th>Échec</th>
+                  <td>
+                    <span class="chip bad">paiement impossible</span> {o.provider_error}
                   </td>
                 </tr>
               ) : null}

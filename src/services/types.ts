@@ -80,6 +80,7 @@ export interface OrderRow {
   provider_session_id: string | null;
   provider_payment_id: string | null;
   provider_closed: number;
+  provider_error: string;
   checkout_url: string | null;
   email: string;
   name: string;

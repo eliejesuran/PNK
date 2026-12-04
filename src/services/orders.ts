@@ -199,6 +199,7 @@ export async function startCheckout(
   }
   const provider = getProvider(env);
   if (!provider) {
+    await recordPaymentError(env.DB, order.id, 'Paiement non configuré (clé API du prestataire absente ?)');
     await cancelOrder(env, order, 'cancelled');
     return { kind: 'unavailable' };
   }
@@ -225,10 +226,17 @@ export async function startCheckout(
       .run();
     return { kind: 'redirect', url: session.url };
   } catch (e) {
-    console.error('createCheckout failed', order.id, e instanceof Error ? e.message : e);
+    const reason = e instanceof Error ? e.message : String(e);
+    console.error('createCheckout failed', order.id, reason);
+    await recordPaymentError(env.DB, order.id, reason);
     await cancelOrder(env, order, 'cancelled');
     return { kind: 'unavailable' };
   }
+}
+
+/** Garde la raison d'un échec de paiement pour le back-office (les messages des prestataires ne contiennent pas nos clés). */
+async function recordPaymentError(db: D1Database, orderId: number, reason: string): Promise<void> {
+  await db.prepare('UPDATE orders SET provider_error = ?2 WHERE id = ?1').bind(orderId, reason.slice(0, 300)).run();
 }
 
 /** Libère les places d'une commande en attente (annulation par l'acheteur, ou échec technique). */

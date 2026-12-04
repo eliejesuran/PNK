@@ -52,6 +52,11 @@ Le plus simple : acheter le domaine (ex. via DNS Belgium / un bureau d'enregistr
 Dans les deux cas, **je ne déploie rien sans que tu me le demandes explicitement**. Les étapes qui se font dans le tableau de bord Cloudflare
 (application Access, Turnstile, domaine) : je te guide pas à pas ou tu les fais toi‑même (voir `docs/DEPLOY.md`).
 
+### Avant la première vraie vente
+- **Remettre les commandes à zéro** : les achats d'essai consomment des numéros de facture. Je le ferai avec toi, après une sauvegarde.
+- **Adresse du back-office** : elle est protégée par Cloudflare Access et n'existe pas sur le site public. Veux-tu en plus un nom de Worker moins
+  devinable ? (gain faible, il faudrait recréer l'application Access et son AUD).
+
 ## 🟠 Importantes (le comportement actuel est un choix par défaut)
 
 8. **Forfait Cloudflare** : le plan Workers gratuit limite le temps de calcul par requête (10 ms) — la page « billets » génère des QR et

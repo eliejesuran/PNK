@@ -4,6 +4,7 @@
 | Menace | Parade |
 |---|---|
 | Accès non autorisé au back-office | Cloudflare Access (SSO / code email) **+** vérification du JWT dans le Worker (signature RS256, issuer, audience) **+** rôles `owner` / `manager` / `scanner` en base. Aucune config ⇒ **503** (échoue fermé). Aucun en-tête d'email « de confiance ». |
+| Back-office exposé sur le site public (installation sans domaine à deux adresses) | `SITE_ROLE=public` : `/admin`, `/scan` et `/api` répondent 404 sur ce Worker, quelle que soit la configuration Access ; le back-office vit sur un autre Worker, entièrement derrière Access. |
 | Auth de dev oubliée en production | Active seulement si `ENVIRONMENT=development` **et** host `localhost` / `127.0.0.1` / `[::1]`. |
 | Faux paiement en production | `PAYMENT_PROVIDER=mock` refusé hors développement. Webhooks Stripe : signature HMAC, tolérance 5 min, idempotence, session vérifiée contre la commande. Webhook Mollie : non signé par conception, donc le paiement est toujours relu chez Mollie avec notre clé et seule une commande portant cet identifiant est touchée (testé : une fausse notification ne valide rien). |
 | Survente / double émission | Réservation atomique en SQL, émission idempotente, index UNIQUE (voir `docs/ARCHITECTURE.md`). Testé en charge aléatoire. |

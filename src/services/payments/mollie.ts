@@ -66,7 +66,9 @@ export class MollieProvider implements PaymentProvider {
 
   constructor(
     private readonly apiKey: string,
-    private readonly fetcher: typeof fetch = fetch,
+    // Ne jamais conserver `fetch` tel quel : l'appeler ensuite comme méthode (this.fetcher) lève « Illegal invocation »
+    // sur Cloudflare Workers. La fonction fléchée appelle le `fetch` global avec le bon `this`.
+    private readonly fetcher: typeof fetch = ((input, init) => fetch(input, init)) as typeof fetch,
   ) {}
 
   private async call<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
@@ -100,7 +102,7 @@ export class MollieProvider implements PaymentProvider {
     } catch (e) {
       // Mollie ne peut pas joindre notre webhook (ex. site derrière Cloudflare Access pendant les essais) : on réessaie sans.
       // Le paiement est alors confirmé par la page de retour de l'acheteur. Autre clé d'idempotence : les paramètres changent.
-      if (e instanceof MollieApiError && e.status === 422 && e.field === 'webhookUrl' && body.webhookUrl) {
+      if (e instanceof MollieApiError && e.status === 422 && (e.field === 'webhookUrl' || /webhook/i.test(e.message)) && body.webhookUrl) {
         delete body.webhookUrl;
         p = await this.call<MolliePayment>('POST', '/payments', body, `${key}-sans-webhook`);
       } else throw e;

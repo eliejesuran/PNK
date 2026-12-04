@@ -23,6 +23,14 @@ app.use('*', appContext);
 
 app.route('/', webhookRoutes);
 
+// Site public séparé : le back-office n'existe pas ici (404, sans même révéler qu'il existe). Il vit sur une autre
+// adresse protégée par Cloudflare Access (voir docs/DEPLOY.md, « Sans nom de domaine »).
+const BACKOFFICE_PATHS = /^\/(admin|scan|api)(\/|$)/;
+app.use('*', async (c, next) => {
+  if (c.env.SITE_ROLE === 'public' && BACKOFFICE_PATHS.test(c.req.path)) return c.notFound();
+  return next();
+});
+
 // Gardes d'accès (Cloudflare Access + rôle). Tout ce qui n'est pas listé ici est public.
 const manager = requireRole('manager');
 const owner = requireRole('owner');

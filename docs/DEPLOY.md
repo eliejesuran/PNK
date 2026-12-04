@@ -1,14 +1,14 @@
 # Déployer PNK sur Cloudflare
 
 Durée : ~1 h la première fois. Rien n'est facturé hors du forfait Workers (recommandé : **Workers Payant**, ≈ 5 $/mois — la page « billets » fait du
-calcul de QR, le plan gratuit limite le CPU à 10 ms par requête) et des frais de transaction Stripe.
+calcul de QR, le plan gratuit limite le CPU à 10 ms par requête) et des frais de transaction du prestataire de paiement.
 
 > ⚠️ Ne déploie qu'après avoir répondu aux questions 🔴 de [QUESTIONS.md](QUESTIONS.md) (TVA, identité légale…) : elles s'impriment sur de vraies factures.
 
 ## 0. Prérequis
 - Compte Cloudflare, `npm install` fait, `npx wrangler login` effectué (une fenêtre de navigateur s'ouvre : tu cliques « Autoriser »).
 - **Un nom de domaine** (≈ 10–15 €/an) géré par Cloudflare : pas nécessaire pour développer et tester sur `*.workers.dev`, mais **indispensable avant d'ouvrir la vente** (emails d'expédition, protection du back-office par chemin, confiance des acheteurs).
-- Compte Stripe (de l'organisateur légal), en **mode test** d'abord.
+- Compte Mollie (au nom de l'organisateur légal), en **mode test** d'abord (voir §5).
 
 ## 1. Base de données D1 et configuration locale
 Le dépôt est public : les identifiants propres à ton compte ne vont **jamais** dans `wrangler.jsonc`. On les met dans `wrangler.local.jsonc`
@@ -41,23 +41,46 @@ npx wrangler secret put BOOTSTRAP_OWNERS -c wrangler.local.jsonc       # emails 
                                                # (en secret et non dans wrangler.jsonc : le dépôt est public)
 npx wrangler secret put MOLLIE_API_KEY -c wrangler.local.jsonc         # test_… pour essayer, puis live_… pour de vrais paiements (voir §5)
 # (seulement si PAYMENT_PROVIDER=stripe : STRIPE_SECRET_KEY et STRIPE_WEBHOOK_SECRET)
-# facultatifs : TURNSTILE_SECRET (+ TURNSTILE_SITE_KEY en var), RESEND_API_KEY
+# facultatifs : TURNSTILE_SITE_KEY et TURNSTILE_SECRET (voir §7), RESEND_API_KEY
 ```
 
-## 3 bis. Sans nom de domaine : test privé sur `*.workers.dev`
-Avant d'avoir un domaine, on peut déjà tout tester sur l'adresse `https://pnk.<ton-sous-domaine>.workers.dev` (la première fois, `wrangler deploy`
-te demande de choisir ce sous-domaine). La protection se fait alors **au niveau du Worker** :
-1. Cloudflare → *Zero Trust* (première fois : choisir un nom d'équipe et l'offre gratuite) ;
-2. *Workers & Pages* → ton Worker `pnk` → onglet **Access** → *Protect this Worker behind Access* → **All traffic** → une politique
-   (membres du compte Cloudflare, ou des emails) → *Apply Access* ;
-3. Noter le **domaine d'équipe** (`xxxx.cloudflareaccess.com`) et l'**AUD tag** de l'application Access créée (ou affichés dans la fenêtre d'activation),
-   les mettre dans `ACCESS_TEAM_DOMAIN` et `ACCESS_AUD` de `wrangler.local.jsonc`, puis `npm run deploy`.
+## 3 bis. Sans nom de domaine : deux adresses `*.workers.dev`
+Sur `*.workers.dev`, Access protège un Worker **entier**, pas un chemin. Pour avoir une billetterie publique et un back-office fermé avant
+d'avoir un domaine, on déploie **le même code deux fois**, sur **la même base D1** :
 
-**Limites de ce mode (test privé uniquement)** : Access protège **tout** le site, public compris (il faut être connecté pour voir les concerts) ;
-et **les notifications de paiement sont bloquées** (Mollie / Stripe ne peuvent pas se connecter à Access). Les achats d'essai fonctionnent quand même :
-si Mollie refuse l'adresse de notification, PNK recrée le paiement sans elle, et le paiement est confirmé par la vérification faite au retour de
-l'acheteur (page de commande). Ce qui manque : la confirmation automatique si l'acheteur ferme son navigateur avant le retour. Pour ouvrir au public :
-un nom de domaine, puis l'application Access limitée à `/admin*`, `/scan*`, `/api/*` (§4).
+| | Site public | Back-office |
+|---|---|---|
+| Worker (`name`) | `billets` | `pnk` |
+| Adresse | `https://billets.<sous-domaine>.workers.dev` | `https://pnk.<sous-domaine>.workers.dev/admin` |
+| Fichier de config (ignoré par git) | `wrangler.public.local.jsonc` | `wrangler.local.jsonc` |
+| `SITE_ROLE` | `public` (`/admin`, `/scan`, `/api` répondent 404) | `backoffice` |
+| `BASE_URL` | l'adresse **publique** | l'adresse **publique** aussi (liens des billets, emails, retour de paiement) |
+| `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD` | vides | ceux de l'application Access |
+| Cloudflare Access | **aucun** | *All traffic* |
+| `triggers.crons` | `["*/10 * * * *"]` | `[]` (une seule tâche planifiée suffit) |
+| Secrets | `HASH_SECRET`, `MOLLIE_API_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | `HASH_SECRET`, `BOOTSTRAP_OWNERS`, `MOLLIE_API_KEY` (pour rembourser) |
+
+**Les secrets sont propres à chaque Worker** : toujours préciser le fichier avec `-c`. `HASH_SECRET` peut être différent d'un Worker à l'autre.
+
+Mise en place :
+1. Créer les deux fichiers de configuration (copies de `wrangler.jsonc`) avec les valeurs du tableau et le même `database_id`.
+2. `npm run db:migrate:remote` puis `npm run deploy` (déploie les deux dès que `wrangler.public.local.jsonc` existe). La première fois, wrangler demande de
+   choisir le sous-domaine `workers.dev`.
+3. Protéger **uniquement** le Worker `pnk` : Cloudflare → *Zero Trust* (première fois : nom d'équipe + offre gratuite), puis *Workers & Pages* → `pnk` →
+   onglet **Access** → *Protect this Worker behind Access* → **All traffic** → une politique (les emails de l'équipe) → *Apply Access*.
+4. Reporter le **domaine d'équipe** (`xxxx.cloudflareaccess.com`) et l'**AUD tag** dans `wrangler.local.jsonc`, puis `npm run deploy`.
+5. Poser les secrets (§3), Turnstile compris (§7).
+6. Vérifier : l'adresse publique s'ouvre sans connexion et `/admin` y répond « introuvable » ; l'adresse du back-office demande la connexion.
+
+> ⚠️ L'adresse publique est **réellement publique** : toute personne qui la trouve voit les concerts et les coordonnées de l'organisation, et peut
+> faire des achats d'essai (clé `test_`). Ces commandes d'essai consomment des **numéros de facture** : avant la première vraie vente, la base doit être
+> remise à zéro côté commandes (après sauvegarde).
+
+Une seule adresse, entièrement privée (variante) : ne pas créer `wrangler.public.local.jsonc`, laisser `SITE_ROLE` vide et protéger `pnk` en *All traffic*.
+Limite : les notifications de paiement sont alors bloquées par Access ; PNK recrée le paiement sans adresse de notification si Mollie la refuse et
+confirme au retour de l'acheteur.
+
+Avec un nom de domaine, un seul Worker suffit : `SITE_ROLE` vide, application Access limitée à `/admin*`, `/scan*`, `/api/*` (§4).
 
 ## 4. Cloudflare Access (la porte du back-office) — **obligatoire**
 Sans ça, `/admin`, `/scan` et `/api/*` répondent **503** (le Worker refuse par sécurité).
@@ -92,12 +115,28 @@ Les paiements qui expirent côté PNK (réservation de 32 min) sont fermés auto
 - Les emails sont mis en file (`email_outbox`) et réessayés par le cron toutes les 10 min (5 essais).
 
 ## 7. (Recommandé) Anti-robots et limites
-- **Turnstile** : crée un widget, `TURNSTILE_SITE_KEY` (var) + `TURNSTILE_SECRET` (secret). Le formulaire d'achat l'affiche automatiquement.
-- WAF → Règle de limitation de débit sur `POST /e/*/checkout` (ex. 20 requêtes/minute/IP) en plus de la limite interne (12/10 min).
+**Turnstile** (gratuit), la case anti-robots du formulaire d'achat :
+1. Tableau de bord Cloudflare → **Turnstile** → *Add widget* : un nom, le **hostname** de la billetterie publique (sans `https://`, par exemple
+   `billets.<sous-domaine>.workers.dev`, puis ton domaine quand tu en auras un), mode **Managed**.
+2. Cloudflare affiche une **Site Key** et une **Secret Key**. Les poser sur le Worker **public** (coller chaque valeur quand wrangler la demande) :
+   ```bash
+   npx wrangler secret put TURNSTILE_SITE_KEY -c wrangler.public.local.jsonc
+   ```
+   ```bash
+   npx wrangler secret put TURNSTILE_SECRET -c wrangler.public.local.jsonc
+   ```
+   (installation à une seule adresse : `-c wrangler.local.jsonc`). Effet immédiat, sans redéployer.
+3. Recharger la page d'un concert : la case apparaît au-dessus du bouton *Payer*. Si elle affiche une erreur, vérifier le hostname du widget.
+
+Il faut **les deux** clés : avec une seule, Turnstile est ignoré. Pour essayer en local, Cloudflare fournit des clés de test publiques
+(site `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA`) à mettre dans `.dev.vars`.
+
+Aussi, avec un domaine : WAF → règle de limitation de débit sur `POST /e/*/checkout` (ex. 20 requêtes/minute/IP) en plus de la limite interne (12/10 min).
 
 ## 8. Déployer puis recette
 ```bash
-npm run deploy      # = npm run check puis wrangler deploy -c wrangler.local.jsonc
+npm run db:migrate:remote
+npm run deploy      # = npm run check, puis déploie wrangler.local.jsonc (et wrangler.public.local.jsonc s'il existe)
 ```
 Recette à faire **en mode test Mollie**, avec toi (je ne peux pas la faire seul) :
 - [ ] `https://…/` s'affiche ; `/admin` te demande ta connexion Access puis t'ouvre ; un inconnu est refusé.
@@ -109,12 +148,13 @@ Recette à faire **en mode test Mollie**, avec toi (je ne peux pas la faire seul
 - [ ] Billet imprimé sur ton imprimante : QR scannable.
 - [ ] Scanner sur un vrai téléphone (iPhone **et** Android) : OK, « déjà entré », mauvais concert.
 - [ ] Remboursement depuis la page d'une commande : Mollie rembourse, billet « ANNULÉ ».
-- [ ] Notification : dans le tableau de bord Mollie, l'appel `/webhooks/mollie` est livré (statut 200) — impossible tant que le site est derrière Access « All traffic ».
+- [ ] Notification : dans le tableau de bord Mollie, l'appel `/webhooks/mollie` est livré (statut 200) sur l'adresse publique (impossible derrière Access « All traffic »).
 - [ ] Puis seulement : clé **live**, un vrai achat de 1 €, remboursé.
 
 ## 9. Exploitation
 - **Sauvegardes** : D1 garde l'historique (Time Travel : `npx wrangler d1 time-travel info pnk`). Export manuel :
   `npx wrangler d1 export pnk --remote --output=sauvegarde.sql` (contient des données personnelles : à stocker avec soin).
-- **Journaux** : `npx wrangler tail`. Emails en échec : `SELECT * FROM email_outbox WHERE status != 'sent'` (via `wrangler d1 execute`).
-- **Mises à jour** : `git pull && npm install && npm run check && npx wrangler d1 migrations apply DB --remote && npx wrangler deploy`.
+- **Paiement qui échoue** : la raison exacte s'affiche en bandeau rouge sur le tableau de bord et sur la fiche de la commande (ligne *Échec*).
+- **Journaux** : `npx wrangler tail -c wrangler.public.local.jsonc` (ou `-c wrangler.local.jsonc`). Emails en échec : `SELECT * FROM email_outbox WHERE status != 'sent'` (via `wrangler d1 execute`).
+- **Mises à jour** : `git pull && npm install && npm run db:migrate:remote && npm run deploy`.
 - Ne modifie jamais une migration déjà appliquée : ajoute `migrations/000N_….sql`.

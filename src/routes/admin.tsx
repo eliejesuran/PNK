@@ -71,8 +71,19 @@ adminRoutes.get('/admin', async (c) => {
     .bind(...(eventId ? [eventId] : []))
     .all<OrderRow & { event_title: string }>();
   const eventOptions = (await listAllEvents(db)).map((e) => ({ id: e.id, title: e.title, starts_at: e.starts_at }));
+  // Dernier échec de paiement des 24 h : seulement s'il n'y a eu aucun paiement réussi depuis.
+  const lastError = await db
+    .prepare(
+      `SELECT id, provider_error, created_at FROM orders
+       WHERE provider_error != '' AND created_at >= ?1
+         AND created_at > COALESCE((SELECT MAX(created_at) FROM orders WHERE status IN ('paid', 'refunded') AND channel = 'online'), '')
+       ORDER BY id DESC LIMIT 1`,
+    )
+    .bind(new Date(now.getTime() - 86400_000).toISOString())
+    .first<{ id: number; provider_error: string; created_at: string }>();
   return c.html(
     <DashboardView
+      lastError={lastError}
       a={adminCtx(c)}
       d={d}
       events={events}

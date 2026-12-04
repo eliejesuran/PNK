@@ -64,8 +64,22 @@ Bearer + clé d'idempotence, repli sans notification quand Mollie la refuse (aut
 aucun appel d'API pour un contenu sans rapport), panne de l'API pendant la notification (500 → Mollie réessaie), paiement tardif sans place (remboursement automatique).
 Non vérifié en réel : la page de paiement Mollie, Apple Pay / Google Pay / Bancontact, l'acceptation d'une ASBL par Mollie.
 
+## Passe 6 — premier essai réel : tous les paiements échouaient
+Symptôme : « Le paiement est momentanément indisponible » à chaque achat sur Cloudflare, alors que tous les tests passaient.
+Cause (lue avec `wrangler tail`) : `TypeError: Illegal invocation`. Les fournisseurs Mollie et Stripe gardaient le `fetch` global dans une propriété
+puis l'appelaient comme une méthode (`this.fetcher(…)`) ; le runtime Workers le refuse. Les faux `fetch` des tests étaient des fonctions
+ordinaires, qui acceptent n'importe quel `this`.
+| Correction | Détail |
+|---|---|
+| Appel de `fetch` | fléchée `(input, init) => fetch(input, init)` ; test `runtime.test.ts` avec un `fetch` aussi strict que celui de Workers (échouait avant la correction) |
+| Raison de l'échec invisible | colonne `orders.provider_error` (migration 0005), ligne *Échec* sur la commande, bandeau rouge au tableau de bord |
+| Repli sans notification Mollie | déclenché aussi quand seul le message d'erreur mentionne le webhook |
+Ajout dans la même passe : `SITE_ROLE` (site public et back-office sur deux Workers sans domaine) ; widget Turnstile vérifié en local sous la CSP
+avec les clés de test de Cloudflare (aucune violation, achat factice complet).
+164 tests au total.
+
 ## Non vérifié en réel (aucun accès aux comptes — à faire à la recette)
-- Vrai Stripe (paiement, webhook, remboursement, Apple/Google Pay, Bancontact) : testé contre une **API simulée** qui vérifie le contenu exact des requêtes.
+- Vrai Mollie après la correction de la passe 6 (à confirmer après déploiement) et vrai Stripe : testés contre des **API simulées** qui vérifient le contenu exact des requêtes.
 - Vrai JWT Cloudflare Access : seuls les rejets (en-têtes forgés, `alg:none`, JWT invalide, config absente) sont testés.
 - Vrai envoi d'email (Cloudflare Email Service / Resend) et rendu dans les clients mail.
 - Caméra sur vrai téléphone ; impression papier ; performance CPU sur le plan Workers gratuit.

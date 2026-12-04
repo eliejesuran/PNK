@@ -25,7 +25,9 @@ export class StripeProvider implements PaymentProvider {
 
   constructor(
     private readonly secretKey: string,
-    private readonly fetcher: typeof fetch = fetch,
+    // Ne jamais conserver `fetch` tel quel : l'appeler ensuite comme méthode (this.fetcher) lève « Illegal invocation »
+    // sur Cloudflare Workers. La fonction fléchée appelle le `fetch` global avec le bon `this`.
+    private readonly fetcher: typeof fetch = ((input, init) => fetch(input, init)) as typeof fetch,
   ) {}
 
   private async call<T>(method: 'GET' | 'POST', path: string, params?: Record<string, string | number | undefined>, idempotencyKey?: string): Promise<T> {

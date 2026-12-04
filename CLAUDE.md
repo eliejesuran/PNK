@@ -27,7 +27,7 @@ npx wrangler d1 migrations apply DB --remote   # prod : voir docs/DEPLOY.md
 ## Carte du code
 | Chemin | Rôle |
 |---|---|
-| `src/index.tsx` | Assemblage Hono, gardes de rôle (`requireRole`), 404/500, cron (`runScheduled`) |
+| `src/index.tsx` | Assemblage Hono, gardes de rôle (`requireRole`), filtre `SITE_ROLE`, 404/500, cron (`runScheduled`) |
 | `src/env.ts` | Types des bindings/variables (`Env`, `Vars`, `Role`) |
 | `src/ctx.ts` | Middleware langue + réglages, `viewCtx()` |
 | `src/middleware.tsx` | `requireRole(min)` : identité Access → ligne `staff` → rôle |
@@ -42,9 +42,9 @@ npx wrangler d1 migrations apply DB --remote   # prod : voir docs/DEPLOY.md
 | `src/routes/admin.tsx`, `admin-ops.tsx` | back-office : dashboard, concerts, types, salles / commandes, caisse, exports, réglages, équipe, journal, `/scan`, `/api/scan` |
 | `src/views/*.tsx` | JSX : `layout`, `public`, `admin`, `admin2`, `errors` |
 | `src/i18n/` | `fr.ts` (référence, définit `Dict`), `en.ts`, `nl.ts`, `index.ts` (`t()`, `pickLang`) |
-| `migrations/` | `0001_init.sql` schéma complet ; `0002_ticket_type_note.sql` (petit texte des catégories). **Ne jamais modifier une migration déjà publiée : en ajouter une** |
+| `migrations/` | `0001_init.sql` schéma complet ; `0002` petit texte des catégories, `0003` n° d'entreprise, `0004` `provider_closed`, `0005` `provider_error`. **Ne jamais modifier une migration déjà publiée : en ajouter une** |
 | `public/` | assets statiques (servis avant le Worker) : `pnk.css`, `app.js`, `scan.js`, polices, jsQR |
-| `test/` | `unit`, `flow` (achat), `admin`, `payments-mail`, `invariants` (chaos), `qr-decode` |
+| `test/` | `unit`, `flow` (achat), `admin`, `payments-mail`, `mollie`, `runtime` (contraintes Workers, `SITE_ROLE`), `invariants` (chaos), `qr-decode` |
 
 ## Invariants et règles (à ne pas casser)
 1. **Argent en centimes (entiers)**, prix TTC, TVA extraite du TTC (`splitVat`). Dates en UTC ISO, affichées dans `settings.timezone`.
@@ -66,6 +66,7 @@ npx wrangler d1 migrations apply DB --remote   # prod : voir docs/DEPLOY.md
 10. Tout changement de logique métier = un test (ou plus) ; les bugs corrigés laissent un test de non-régression.
 
 ## Pièges connus (déjà rencontrés)
+- **Ne jamais conserver le `fetch` global dans une propriété** (`this.fetcher = fetch` puis `this.fetcher()`) : « Illegal invocation » sur Workers, et un faux `fetch` de test ne le voit pas. Passer une fléchée `(i, init) => fetch(i, init)` ; `test/runtime.test.ts` le vérifie. Un échec de paiement s'écrit dans `orders.provider_error` (visible au back-office) ; en prod, `wrangler tail` donne la trace.
 - Hono `c.html(<Comp/>)` **n'ajoute pas** `<!DOCTYPE html>` → on l'injecte via `DOCTYPE` (`views/layout.tsx`) dans chaque page.
 - Attributs JSX numériques (`maxlength`, `colspan`) : passer un nombre `{120}`, pas une chaîne.
 - `Response.text()` retire le BOM UTF-8 : pour tester le BOM des CSV, lire `arrayBuffer()`.
@@ -78,6 +79,9 @@ npx wrangler d1 migrations apply DB --remote   # prod : voir docs/DEPLOY.md
 - **Impression des billets : 2 par page au maximum** (`@media print` dans `pnk.css` : bloc normal + `break-after: page` après chaque 2ᵉ billet). Vérifier après toute modification avec Chrome sans interface : créer des commandes de 1 à 5 billets, `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-pdf-header-footer --print-to-pdf=x.pdf <url /o/TOKEN>`, compter les `/Type /Page` du PDF → attendu 1, 1, 2, 2, 3 pages.
 - **Mollie** : `Authorization: Bearer <clé>` ; montant = chaîne à 2 décimales (`"30.00"`) ; la notification ne contient que `id=tr_…` (formulaire, non signée) ; `expiresAt` est en lecture seule ; une même `Idempotency-Key` avec d'autres paramètres = erreur 400 (d'où `…-sans-webhook` au second essai) ; un remboursement exige le montant ; la CSP `form-action` doit autoriser `https://*.mollie.com` (redirection 303 depuis notre formulaire).
 - Les iframes sont interdites (`X-Frame-Options: DENY`, `frame-ancestors 'none'`). Si le site de la salle veut intégrer la billetterie : à décider (voir QUESTIONS).
+
+## Deux adresses sans domaine (installation actuelle)
+Même code, même base D1, deux Workers : `billets` (public, `SITE_ROLE=public`, back-office en 404, porte le cron) et `pnk` (back-office, `SITE_ROLE=backoffice`, Access « All traffic », `crons: []`). Configs ignorées par git : `wrangler.public.local.jsonc` et `wrangler.local.jsonc` ; `npm run deploy` déploie les deux. Secrets **par Worker**. `BASE_URL` = adresse publique dans les deux. Détail : `docs/DEPLOY.md` §3 bis.
 
 ## Visite de démonstration (GitHub Pages)
 Site statique cliquable : https://eliejesuran.github.io/PNK/ — branche `gh-pages` (ne contient que le site généré). Il montre l'identité **publique** de l'organisation (raison sociale, siège, n° d'entreprise, email de contact) **sur demande expresse du propriétaire** ; concerts, noms de spectateurs et commandes y sont fictifs, jamais de vraies données de clients.
@@ -96,12 +100,13 @@ Site statique cliquable : https://eliejesuran.github.io/PNK/ — branche `gh-pag
 - [x] Scanner d'entrée (caméra BarcodeDetector/jsQR + saisie manuelle, anti double passage atomique, compteur).
 - [x] Sécurité : Cloudflare Access (JWT RS256) + rôles, CSP, CSRF, anti-abus (limiteur + Turnstile optionnel), audit.
 - [x] 3 langues publiques, style punk, responsive (vérifié en mobile 375 px).
-- [x] 157 tests verts ; `tsc` strict propre.
+- [x] 164 tests verts ; `tsc` strict propre.
 
-**État du déploiement de test (workers.dev)** : Worker, base D1 (EU), migrations, configuration de l'organisation et secrets (`HASH_SECRET`, `BOOTSTRAP_OWNERS`) sont en place sur le compte du propriétaire ; le site public répond, `/admin` et `/scan` répondent 503 tant qu'Access n'est pas configuré (échoue fermé, voulu). Reste : Access (voir `docs/DEPLOY.md` §3 bis), Stripe (test), domaine + emails.
+**État du déploiement de test (workers.dev, au 2026-12-04)** : Worker `pnk` déployé et derrière Access (back-office vérifié par le propriétaire), base D1 (EU) migrée jusqu'à `0005`, configuration de l'organisation, salles, secrets `HASH_SECRET`, `BOOTSTRAP_OWNERS`, `MOLLIE_API_KEY`. Le premier essai de paiement réel a échoué (bug `fetch`, corrigé). **À faire par le propriétaire** : `npm run deploy` (crée aussi le Worker public `billets`), secrets de `billets`, widget Turnstile, nouvel achat de test. Ensuite : domaine + emails, remise à zéro des commandes d'essai avant la vente.
 
 **Pas vérifié en réel (aucun accès aux comptes)** — à faire au déploiement, voir `docs/DEPLOY.md` §Recette :
-- [ ] Vrai paiement Mollie (clé `test_…`) puis `live_…`, Apple Pay / Google Pay / Bancontact ; l'adresse de notification n'est atteignable qu'avec un domaine (Access « All traffic » la bloque).
+- [ ] Vrai paiement Mollie (clé `test_…`) puis `live_…`, Apple Pay / Google Pay / Bancontact ; notification `/webhooks/mollie` livrée sur l'adresse publique.
+- [ ] Vrai widget Turnstile sur l'adresse publique (vérifié en local avec les clés de test).
 - [ ] Vrai JWT Cloudflare Access (seul le rejet des faux a été testé).
 - [ ] Envoi réel via Cloudflare Email Service (domaine à activer) ; rendu de l'email dans Gmail/Outlook/Apple Mail.
 - [ ] Scan caméra sur un vrai téléphone (iOS Safari = jsQR ; Android Chrome = BarcodeDetector) ; impression papier réelle.
