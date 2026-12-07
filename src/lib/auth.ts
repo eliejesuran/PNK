@@ -63,14 +63,43 @@ function bootstrapOwners(env: Env): Set<string> {
   );
 }
 
-/** Rôle d'un email : ligne `staff`, ou propriétaire initial (BOOTSTRAP_OWNERS) créé à la première connexion. */
-export async function resolveStaff(env: Env, email: string, nowIso: string): Promise<Staff | null> {
-  const row = await env.DB.prepare('SELECT email, role FROM staff WHERE email = ?1').bind(email).first<Staff>();
+/** Ligne `staff` complète (comptes et équipe). */
+export interface StaffRow {
+  email: string;
+  role: Role;
+  name: string;
+  note: string;
+  disabled_at: string | null;
+  access_until: string | null;
+  created_at: string;
+  last_seen_at: string | null;
+}
+
+/**
+ * Un compte est actif s'il n'est pas suspendu et si sa fin d'accès n'est pas passée. `today` : AAAA-MM-JJ dans le
+ * fuseau du site ; la fin d'accès est un jour inclus.
+ */
+export function isActiveStaff(row: Pick<StaffRow, 'disabled_at' | 'access_until'>, today: string): boolean {
+  return !row.disabled_at && (!row.access_until || row.access_until >= today);
+}
+
+export type StaffAccess = { ok: true; staff: Staff } | { ok: false; reason: 'unknown' | 'suspended' | 'expired'; until?: string };
+
+/**
+ * Accès d'un email au back-office : ligne `staff` active, ou propriétaire initial (BOOTSTRAP_OWNERS) créé à la première
+ * connexion. Un compte suspendu ou échu est refusé avec sa raison.
+ */
+export async function resolveStaff(env: Env, email: string, nowIso: string, today: string): Promise<StaffAccess> {
+  const row = await env.DB.prepare('SELECT email, role, disabled_at, access_until FROM staff WHERE email = ?1')
+    .bind(email)
+    .first<Pick<StaffRow, 'email' | 'role' | 'disabled_at' | 'access_until'>>();
   if (row) {
+    if (row.disabled_at) return { ok: false, reason: 'suspended' };
+    if (row.access_until && row.access_until < today) return { ok: false, reason: 'expired', until: row.access_until };
     await env.DB.prepare("UPDATE staff SET last_seen_at = ?2 WHERE email = ?1 AND (last_seen_at IS NULL OR last_seen_at < ?3)")
       .bind(email, nowIso, new Date(Date.parse(nowIso) - 10 * 60_000).toISOString())
       .run();
-    return row;
+    return { ok: true, staff: { email: row.email, role: row.role } };
   }
   // Amorçage : seulement tant qu'il n'existe AUCUN propriétaire. Sinon un propriétaire d'amorçage retiré de l'équipe
   // serait recréé « owner » à sa prochaine requête et ne pourrait plus jamais être révoqué.
@@ -78,10 +107,10 @@ export async function resolveStaff(env: Env, email: string, nowIso: string): Pro
     const hasOwner = await env.DB.prepare("SELECT 1 AS x FROM staff WHERE role = 'owner' LIMIT 1").first();
     if (!hasOwner) {
       await env.DB.prepare("INSERT OR IGNORE INTO staff (email, role, last_seen_at) VALUES (?1, 'owner', ?2)").bind(email, nowIso).run();
-      return { email, role: 'owner' };
+      return { ok: true, staff: { email, role: 'owner' } };
     }
   }
-  return null;
+  return { ok: false, reason: 'unknown' };
 }
 
 /** Ce qui manque côté configuration technique (pour la check-list du tableau de bord). */
