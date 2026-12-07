@@ -1,129 +1,145 @@
-# CLAUDE.md — PNK (billetterie punk, in-house)
+# CLAUDE.md — The Swamp (billetterie, in-house)
 
-> Fichier de suivi pour Claude Code. Lis-le en entier avant de toucher au code, mets-le à jour avant de terminer.
-> Humain : voir `README.md`. Questions en attente pour le propriétaire : `docs/QUESTIONS.md`.
+> Fichier de travail pour Claude Code. Lis-le en entier avant de toucher au code ; mets-le à jour avant de finir.
+> Humain : `README.md`. Décisions en attente : `docs/QUESTIONS.md`. Déploiement : `docs/DEPLOY.md`.
 
-## Quoi / pourquoi
-Billetterie pour une salle de concert punk : vente en ligne (QR code, facture, impression), back-office (concerts, salles, places,
-stats, caisse/invités, scanner d'entrée). Open source **AGPL-3.0-or-later**, hébergée sur le compte Cloudflare du propriétaire,
-coût minimal. Langues publiques : FR (référence), EN, NL. Back-office : FR seulement. Style punk, **rouge** dominant, rien qui
-ressemble à du « design IA » (pas de dégradés doux, coins ronds, violet, Inter).
+## 0. Règles (non négociables)
+- **Dépôt public (AGPL)** : jamais d'email, de nom d'organisation réel, d'adresse, d'identifiant de compte ni de secret dans le code, les docs, les tests ou les messages de commit. Ces données vivent dans `seed/*.local.sql` (ignoré), `wrangler*.local.jsonc` (ignoré), `.dev.vars` (ignoré) et la table `settings`. Les conditions les affichent **depuis les réglages**.
+- `npm run check` doit être vert avant tout commit. Message de commit en français, à l'impératif, avec la ligne de co-auteur demandée par la consigne système.
+- Ne jamais déployer en production ni créer de ressource Cloudflare / Mollie / Stripe sans demande explicite.
+- Ne jamais modifier une migration déjà publiée : en ajouter une (`migrations/000N_*.sql`).
+- Ne pas renommer les identifiants techniques : Workers `pnk` et `billets`, base D1 `pnk`, dépôt GitHub `PNK`, URLs `eliejesuran.github.io/PNK/`. Le **nom affiché** est The Swamp.
+- **Clés d'idempotence `pnk-checkout-…`, `pnk-refund-…`, `pnk-oversold-…` (Mollie et Stripe) : ne pas renommer.** Un changement de clé peut créer un second paiement.
+- Toute chaîne publique passe par `t()` ; ajouter la clé dans `fr.ts` **puis** `en.ts` et `nl.ts` (parité vérifiée par `test/unit.test.ts`).
+- CSP stricte : aucun `style=""` ni `<script>` en ligne. Le JS vit dans `public/assets/*.js`.
+- Tout changement de logique métier = un test ; un bug corrigé laisse un test de non-régression.
+- Ne commite pas sans demande explicite du propriétaire (les modifications de cette passe sont dans l’arbre de travail).
 
-## Stack
-Cloudflare Workers + D1 (SQLite) · Hono (+ JSX serveur `hono/jsx`, pas de React) · TypeScript strict · jose (JWT Cloudflare Access)
-· qrcode-generator · paiement **Mollie** (défaut, UE) ou Stripe Checkout, via REST (pas de SDK) · Cloudflare Email Service (binding `EMAIL`) ou Resend · vitest +
-`@cloudflare/vitest-plugin` (tests dans le vrai runtime workerd, vraie D1 locale).
-
-## Commandes
+## 1. Commandes
 ```bash
-npm run dev                 # wrangler dev (http://localhost:8787) ; copier .dev.vars.example -> .dev.vars d'abord
-npm run db:reset:local      # migrations + données de démo (seed/dev.sql) — LOCAL uniquement
-npm run check               # tsc --noEmit + vitest run  → DOIT être vert avant tout commit
-npm run test                # vitest (≈ 5 s) puis les essais du script du scanner (node --test)
-npm run build:assets        # recopie polices + jsQR dans public/assets (les fichiers copiés sont commités)
-npx wrangler d1 migrations apply DB --remote   # prod : voir docs/DEPLOY.md
+npm run dev                  # wrangler dev sur http://localhost:8787 (copier .dev.vars.example -> .dev.vars d'abord)
+npm run db:reset:local       # LOCAL : supprime l'état local, migrations + données de démo (seed/dev.sql)
+npm run db:migrate:local     # migrations locales seules (sans effacer)
+npm run check                # tsc --noEmit + vitest (≈ 10 s, 197 tests) + essais du scanner (node --test)
+npm run build:assets         # recopie polices Courier Prime + jsQR dans public/assets (fichiers commités)
+node scripts/stress.mjs http://127.0.0.1:8787 --seconds 30 --concurrency 20   # charge + stabilité (lecture seule)
+npx wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc          # prod : voir docs/DEPLOY.md
 ```
 
-## Carte du code
+## 2. Carte du code
 | Chemin | Rôle |
 |---|---|
-| `src/index.tsx` | Assemblage Hono, gardes de rôle (`requireRole`), filtre `SITE_ROLE`, 404/500, cron (`runScheduled`) |
-| `src/env.ts` | Types des bindings/variables (`Env`, `Vars`, `Role`) |
-| `src/ctx.ts` | Middleware langue + réglages, `viewCtx()` |
+| `src/index.tsx` | Assemblage Hono, sécurité, **middleware « formulaire illisible → 400 »**, gardes de rôle, `SITE_ROLE`, 404/500, cron (`runScheduled`) |
+| `src/env.ts` | Types des bindings et variables (`Env`, `Vars`, `Role`) |
+| `src/ctx.ts` | Langue, réglages, `viewCtx()` (nom affiché, contact juridique, lien des conditions = `/cgu` par défaut) |
 | `src/middleware.tsx` | `requireRole(min)` : identité Access → ligne `staff` → rôle |
-| `src/lib/auth.ts` | Vérif JWT Cloudflare Access (RS256), auth dev localhost, `resolveStaff`, `envGaps` |
-| `src/lib/security.ts` | CSP, en-têtes, anti-CSRF (Origin/Sec-Fetch-Site), hash d'IP, Turnstile |
-| `src/lib/{ids,money,time,qr,text,flash}.ts` | codes billets (Crockford 80 bits), centimes/TVA, fuseaux, QR SVG+PNG, CSV sûr, flash |
-| `src/services/orders.ts` | **Cœur** : `createOrder` (réservation atomique), `startCheckout`, `fulfillOrder`, `refundOrder`, `rateLimited` |
-| `src/services/payments/` | `mollie.ts` (défaut), `stripe.ts` (REST + signature webhook), `mock.ts` (dev), `index.ts` (`getProvider`, échoue fermé) |
-| `src/services/{events,settings,stats,mail,emails,audit}.ts` | lecture/écriture métier, file d'emails, gabarits d'emails |
-| `src/routes/public.tsx` | accueil, `/e/:slug`, achat, `/o/:token` (+facture, annulation), `/q/:code.png`, faux paiement dev |
+| `src/lib/auth.ts` | JWT Cloudflare Access (RS256), auth dev sur localhost, `resolveStaff`, `envGaps` |
+| `src/lib/security.ts` | CSP, en-têtes, anti-CSRF (Origin / Sec-Fetch-Site), hash d'IP, Turnstile |
+| `src/lib/{ids,money,time,qr,text,flash,form}.ts` | codes billets (préfixe QR `SWAMP:`, `PNK:` accepté), centimes / TVA, fuseaux, QR, CSV sûr, flash |
+| `src/services/orders.ts` | **Cœur** : `createOrder` (réservation atomique), `startCheckout`, `fulfillOrder`, `refundOrder`, `expireStaleOrders`, `closeExpiredProviderSessions`, `rateLimited` |
+| `src/services/payments/` | `mollie.ts` (défaut), `stripe.ts` (REST + signature), `mock.ts` (dev), `index.ts` (`getProvider`, échoue fermé), `types.ts` (interface, `PaymentRecord`, marque `PAYMENT_APP_TAG` = `swamp`) |
+| `src/services/reconcile.ts` | **Paiements inconnus** (B-02) : paiement payé qu'aucune commande ne porte → rattaché à une commande ouverte (le premier payé gagne) ou remboursé (`pnk-stray-…`), décision tracée au journal (`payment.*`) |
+| `src/services/settings.ts` | réglages (table `settings`), `DEFAULT_ORG_NAME` = The Swamp, `DEFAULT_INVOICE_PREFIX` = SWAMP, `legal_email` |
+| `src/services/{events,stats,mail,emails,audit,types}.ts` | métier, dashboards, file d'emails, gabarits d'emails (couleurs en ligne, palette The Swamp) |
+| `src/legal/` | **Conditions** : `cgu-fr.ts` (référence), `cgu-en.ts`, `cgu-nl.ts`, `types.ts`, `index.ts` (`resolveCgu`, variables `{legal_name}`, `{address}`, `{company_number}`, `{legal_email}`, `{phone}`, `{website}`, `{org_name}`) |
+| `src/routes/public.tsx` | accueil, `/cgu`, `/e/:slug`, achat, `/o/:token` (+facture, annulation), `/q/:code.png`, faux paiement dev |
 | `src/routes/webhooks.ts` | `/webhooks/stripe` (signature + idempotence), `/webhooks/mollie` (id seul, non signé : on relit le paiement chez Mollie) |
-| `src/routes/admin.tsx`, `admin-ops.tsx` | back-office : dashboard, concerts, types, salles / commandes, caisse, exports, réglages, équipe, journal, `/scan`, `/api/scan` |
-| `src/views/*.tsx` | JSX : `layout`, `public`, `admin`, `admin2`, `errors` |
-| `src/i18n/` | `fr.ts` (référence, définit `Dict`), `en.ts`, `nl.ts`, `index.ts` (`t()`, `pickLang`) |
-| `migrations/` | `0001_init.sql` schéma complet ; `0002` petit texte des catégories, `0003` n° d'entreprise, `0004` `provider_closed`, `0005` `provider_error`. **Ne jamais modifier une migration déjà publiée : en ajouter une** |
-| `public/` | assets statiques (servis avant le Worker) : `pnk.css`, `app.js`, `scan.js`, polices, jsQR |
-| `test/` | `unit`, `flow` (achat), `admin`, `payments-mail`, `mollie`, `runtime` (contraintes Workers, `SITE_ROLE`), `invariants` (chaos), `qr-decode` ; `scanner-client.node.mjs` (script du scanner, lancé par Node avec horloge simulée) |
+| `src/routes/admin.tsx`, `admin-ops.tsx` | back-office : tableau de bord, concerts, salles, commandes, caisse / invités, rapports, réglages, équipe, journal, `/scan`, `/api/scan` |
+| `src/views/layout.tsx` | gabarits : `Page` (public), `AdminPage`, `Brand`, `NightToggle`, `Ticker`, footer (raison sociale, BCE, liens) |
+| `src/views/public.tsx`, `legal.tsx`, `admin.tsx`, `admin2.tsx`, `errors.tsx` | JSX des pages ; accueil en « fenêtres » (`.win`) |
+| `src/i18n/` | `fr.ts` (référence, définit `Dict`), `en.ts`, `nl.ts`, `index.ts` |
+| `migrations/` | `0001` schéma ; `0002` petit texte ; `0003` n° d'entreprise ; `0004` `provider_closed` ; `0005` `provider_error` ; **`0006` renommage : remplace seulement les valeurs par défaut « PNK » de `org_name` et `invoice_prefix`** |
+| `public/assets/swamp.css` | toute la mise en page (public, back-office, scanner, impression) |
+| `public/assets/theme.js` | mode nuit (`data-theme="night"`, `localStorage` `swamp_theme`) ; chargé bloquant dans `<head>` |
+| `public/assets/app.js`, `scan.js` | confirmations, double envoi, quantités, scanner caméra / saisie |
+| `public/assets/img/the-swamp-logo.jpeg` | logo web (480 px, copie de `img/logoTheSWMP.jpeg`) |
+| `scripts/stress.mjs` | test de charge + stabilité sur une instance lancée |
+| `scripts/build-demo-site.py`, `scripts/demo-site/index.html` | démo statique (gh-pages) — ne pas publier sans accord |
+| `test/` | `unit`, `flow` (achat), `admin`, `payments-mail`, `mollie` (dont rapprochement B-02), `stripe-webhook` (B-02 Stripe), `hardening` (B-03/B-04), `runtime`, `invariants` (chaos), `qr-decode`, **`legal`** (CGU, revente), **`brand`** (nom, mise en page, CSP, conditions, QR), **`stability`** (rafales, fuzz, charge simulée) |
 
-## Invariants et règles (à ne pas casser)
-1. **Argent en centimes (entiers)**, prix TTC, TVA extraite du TTC (`splitVat`). Dates en UTC ISO, affichées dans `settings.timezone`.
-2. **Pas de survente** : toute réservation = `INSERT … SELECT` conditionnel (`takenSql`), jamais « lire puis écrire ». Les
-   réservations `pending` expirent (`HOLD_MINUTES`=32 > session Stripe 31 min ; Stripe exige ≥ 30 min). Mollie : expiration NON réglable →
-   la tâche planifiée ferme les paiements des réservations expirées (`closeExpiredProviderSessions`, colonne `provider_closed`).
-3. **`fulfillOrder` est idempotent** (webhook + page de retour + cron peuvent l'appeler en parallèle). Facture : numéro calculé
-   dans l'UPDATE (`MAX(invoice_seq)+1`) + `UNIQUE(invoice_year, invoice_seq)` → sans trou ni doublon. Paiement reçu après expiration :
-   re-réservation, sinon remboursement automatique.
-4. **Échoue fermé** : pas de config Access en prod ⇒ 503 sur le back-office ; `PAYMENT_PROVIDER=mock` refusé hors
-   `ENVIRONMENT=development` ; auth dev seulement si host = localhost.
-5. **CSP stricte** (`style-src 'self'`, `script-src 'self'` + Turnstile) : **aucun `style=""` ni `<script>` inline** dans les vues. Utiliser
-   des classes CSS. Tout JS vit dans `public/assets/*.js`.
-6. **i18n** : toute chaîne publique passe par `t()`. Ajouter la clé dans `fr.ts` PUIS `en.ts` et `nl.ts` (le compilateur et
-   `test/unit.test.ts` vérifient la parité des clés et des `{variables}`).
-7. **Échapper** : JSX échappe seul ; pour du HTML construit à la main (emails) utiliser `esc()`. Les CSV passent par `csvCell` (anti-injection de formules).
-8. **Tout fichier source** commence par `// SPDX-License-Identifier: AGPL-3.0-or-later` (ou `/* … */` / `--`).
-9. **Secrets et données d'installation** : jamais dans le dépôt (public !). `.dev.vars` est ignoré ; secrets de prod via `wrangler secret put` (dont `BOOTSTRAP_OWNERS`, les emails des premiers propriétaires). La configuration propre à l'organisation (raison sociale, adresse, TVA par défaut…) vit dans `seed/*.local.sql` (ignoré par git) et dans la table `settings` ; les identifiants de compte Cloudflare (database_id, URL…) vivent dans `wrangler.local.jsonc` (ignoré par git, utilisé par `npm run deploy`). Ne jamais écrire emails, noms ou adresses réels dans le code, les docs ou les tests.
-10. Tout changement de logique métier = un test (ou plus) ; les bugs corrigés laissent un test de non-régression.
+## 3. Invariants métier (à ne pas casser)
+1. **Argent en centimes (entiers)**, prix TTC, TVA extraite du TTC (`splitVat`). Dates UTC ISO, affichées dans `settings.timezone`.
+2. **Pas de survente** : réservation = `INSERT … SELECT` conditionnel (`takenSql`), jamais « lire puis écrire » ; vérifier `meta.changes`. Réservations `pending` : 32 min (`HOLD_MINUTES`) ; Mollie n'expire pas à notre place → `closeExpiredProviderSessions`.
+3. **`fulfillOrder` idempotent** (webhook, page de retour, cron, double clic). Facture : numéro calculé dans l'UPDATE + `UNIQUE(invoice_year, invoice_seq)`. Paiement reçu après expiration : re-réservation, sinon remboursement automatique.
+4. **Échoue fermé** : pas de config Access en prod ⇒ 503 sur le back-office ; `PAYMENT_PROVIDER=mock` refusé hors `ENVIRONMENT=development` ; auth dev seulement sur localhost ; **`HASH_SECRET` absent en prod ⇒ aucun achat accepté (503)**.
+5. **CSP stricte** (`style-src 'self'`, `script-src 'self'` + Turnstile). Pas de style ni de script en ligne (testé dans `brand.test.ts`).
+6. **i18n** : parité des clés et des `{variables}` entre les trois langues.
+7. **Échapper** : JSX échappe ; emails : `esc()` ; CSV : `csvCell` (anti-injection de formules).
+8. **En-tête SPDX** en tête de chaque fichier source (`// SPDX-License-Identifier: AGPL-3.0-or-later`).
+9. **Données d'installation hors dépôt** (voir §0). Les conditions n'ont **aucune** coordonnée en dur : elles lisent `settings` (`org_legal_name`, `org_address`, `org_company_number`, `legal_email` ou `org_email`, `org_phone`, `org_website`). Une valeur manquante s'affiche « [à renseigner dans les réglages] ».
+10. **Conditions** : trois langues de même plan (même nombre d'articles, mêmes variables). Toute modification de texte : mettre à jour `updated` dans `cgu-*.ts` (date affichée sur la page).
+11. **Préfixe QR** : `SWAMP:` pour les nouveaux billets ; `PNK:` reste accepté par `normalizeTicketCode` (billets de test émis avant le renommage).
+12. **Impression des billets : 2 par page au maximum** (`@media print` dans `swamp.css`).
+13. **Marque des paiements** : chaque paiement créé porte `metadata.app = 'swamp'` (Mollie) ou `metadata[app]` (Stripe). Un paiement payé **sans** cette marque n'est jamais remboursé ni rattaché : le compte peut servir à autre chose. Ne jamais retirer la marque.
+14. **Paiement inconnu** (webhook sans commande) : relu chez le prestataire (`retrievePayment`), puis rattaché à une commande ouverte (le premier payé gagne, l'ancienne session est fermée) ; sinon remboursé avec la clé `pnk-stray-<id>`. Décision tracée (`payment.linked`, `payment.orphan_refunded`, `payment.duplicate_refunded`, `payment.other_provider_refunded`). Relectures limitées à 120 / 5 min : au-delà, 503 et le prestataire réessaie. Un 404 chez Mollie = identifiant inconnu : 200, pas de nouvel essai.
+15. **Paiement créé mais non relié** : `startCheckout` ferme aussitôt la session chez le prestataire (`expireSession`) si la commande ne peut pas être liée.
 
-## Pièges connus (déjà rencontrés)
-- **Ne jamais conserver le `fetch` global dans une propriété** (`this.fetcher = fetch` puis `this.fetcher()`) : « Illegal invocation » sur Workers, et un faux `fetch` de test ne le voit pas. Passer une fléchée `(i, init) => fetch(i, init)` ; `test/runtime.test.ts` le vérifie. Un échec de paiement s'écrit dans `orders.provider_error` (visible au back-office) ; en prod, `wrangler tail` donne la trace.
-- Hono `c.html(<Comp/>)` **n'ajoute pas** `<!DOCTYPE html>` → on l'injecte via `DOCTYPE` (`views/layout.tsx`) dans chaque page.
-- Attributs JSX numériques (`maxlength`, `colspan`) : passer un nombre `{120}`, pas une chaîne.
-- `Response.text()` retire le BOM UTF-8 : pour tester le BOM des CSV, lire `arrayBuffer()`.
-- L'outil d'écriture transforme `'﻿'` en caractère réel : vérifier avec `grep -n ufeff` ; préférer `String.fromCharCode`/échappement testé.
-- `URL` normalise `/o/../admin` et `/o/%2e%2e/admin` en `/admin` : pour tester un chemin piégé, utiliser `..%2f`.
-- `@cloudflare/vitest-pool-workers` est déprécié → on utilise `@cloudflare/vitest-plugin` (`cloudflareTest`).
-- Le limiteur de débit regroupe par `cf-connecting-ip` ; en `wrangler dev` l'en-tête est absent (tous = « unknown », 12 achats/10 min).
-- D1 : paramètres `?1`, `?2` numérotés ; `batch()` est transactionnel mais un `INSERT…SELECT` à 0 ligne ne lève pas d'erreur → vérifier `meta.changes`.
-- Les assets de `public/` sont servis **avant** le Worker (pas d'en-têtes de sécurité du Worker dessus) ; cache 5 min via `public/_headers`.
-- **Impression des billets : 2 par page au maximum** (`@media print` dans `pnk.css` : bloc normal + `break-after: page` après chaque 2ᵉ billet). Vérifier après toute modification avec Chrome sans interface : créer des commandes de 1 à 5 billets, `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-pdf-header-footer --print-to-pdf=x.pdf <url /o/TOKEN>`, compter les `/Type /Page` du PDF → attendu 1, 1, 2, 2, 3 pages.
-- **Mollie** : `Authorization: Bearer <clé>` ; montant = chaîne à 2 décimales (`"30.00"`) ; la notification ne contient que `id=tr_…` (formulaire, non signée) ; `expiresAt` est en lecture seule ; une même `Idempotency-Key` avec d'autres paramètres = erreur 400 (d'où `…-sans-webhook` au second essai) ; un remboursement exige le montant ; la CSP `form-action` doit autoriser `https://*.mollie.com` (redirection 303 depuis notre formulaire).
-- Les iframes sont interdites (`X-Frame-Options: DENY`, `frame-ancestors 'none'`). Si le site de la salle veut intégrer la billetterie : à décider (voir QUESTIONS).
+## 4. Pièges connus
+- **Formulaires illisibles** : `c.req.parseBody()` lève `TypeError` sur un multipart cassé. Le middleware de `src/index.tsx` répond 400 avant les routes. Hono **met en cache** le résultat : relire `parseBody()` ne relit pas le flux.
+- `webhooks/*` et `/api/*` sont exclus de ce middleware (signature Stripe = corps brut `text()`).
+- **Dans les tests**, un 503 (« mollie non configuré ») est attendu ; le fuzz ne compte que les 500.
+- `fetch` global : ne jamais le stocker dans une propriété (« Illegal invocation » sur Workers) — passer une fléchée.
+- `c.html(<Comp/>)` n'ajoute pas le doctype : `DOCTYPE` (`layout.tsx`) est injecté.
+- JSX : attributs numériques `{120}`, pas `"120"`.
+- `Response.text()` retire le BOM UTF-8 : lire `arrayBuffer()` pour tester le BOM des CSV.
+- `URL` normalise `/o/../admin` : pour tester un chemin piégé, `..%2f`.
+- `@cloudflare/vitest-pool-workers` déprécié → `@cloudflare/vitest-plugin`. Les tests tournent dans workerd : pas de `node:fs` dans `test/*.test.ts`.
+- Limiteur de débit par `cf-connecting-ip` ; absent en `wrangler dev` (tous = « unknown »).
+- D1 : paramètres `?1`, `?2` numérotés ; `batch()` transactionnel mais `INSERT…SELECT` à 0 ligne ne lève rien.
+- Assets de `public/` servis **avant** le Worker (pas nos en-têtes de sécurité) ; cache 5 min (`public/_headers`).
+- **Impression : compter les pages avec `grep -a -o "/Count [0-9]*"`** (le marqueur `/Type /Page` compte aussi `/Pages`). Attendu : 1 billet → 1 page, 2 → 1, 3 → 2, 4 → 2. Procédure : `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-pdf-header-footer --print-to-pdf=x.pdf http://127.0.0.1:8787/o/TOKEN`.
+- Mollie : `Authorization: Bearer` ; montant en chaîne à 2 décimales ; notification = `id=tr_…` seul (non signé : on relit) ; `expiresAt` en lecture seule ; même `Idempotency-Key` + autres paramètres = 400 (d'où `…-sans-webhook`) ; remboursement exige le montant ; CSP `form-action` doit autoriser `https://*.mollie.com`.
+- Iframes interdites (`X-Frame-Options: DENY`).
+- Shell zsh : `$VAR` ne se découpe pas en mots → passer les listes par `xargs`. Perl : ne pas utiliser `-CSD` quand le motif contient des accents (échecs silencieux).
+- `wrangler dev` déjà lancé sur 8787 (serveur local du propriétaire) : le réutiliser, ne pas le tuer.
+- Simuler une base en panne dans un test : `{ ...env, DB: proxy }`. **Ne pas utiliser `Object.create(env)`** : des effets de bord incompréhensibles sur les requêtes suivantes ont été observés.
+- Tout message d'erreur ou chemin d'URL journalisé passe par `redactForLog` (`lib/text.ts`) : adresses email et jetons `/o/<jeton>` sont masqués (B-04).
+- Les notifications Mollie d'identifiants inconnus coûtent un appel API : d'où la limite de relectures (invariant 14). Ne pas la retirer.
 
-## Deux adresses sans domaine (installation actuelle)
-Même code, même base D1, deux Workers : `billets` (public, `SITE_ROLE=public`, back-office en 404, porte le cron) et `pnk` (back-office, `SITE_ROLE=backoffice`, Access « All traffic », `crons: []`). Configs ignorées par git : `wrangler.public.local.jsonc` et `wrangler.local.jsonc` ; `npm run deploy` déploie les deux. Secrets **par Worker**. `BASE_URL` = adresse publique dans les deux. Détail : `docs/DEPLOY.md` §3 bis.
+## 5. Bugs classés (revue de code du 7 décembre 2026)
+Sévérités : **Critique** (perte d'argent ou de données, panne) · **Important** (risque réel, correction à planifier) · **Mineur** · **Info** (choix à connaître).
 
-## Visite de démonstration (GitHub Pages)
-Site statique cliquable : https://eliejesuran.github.io/PNK/ — branche `gh-pages` (ne contient que le site généré). Il montre l'identité **publique** de l'organisation (raison sociale, siège, n° d'entreprise, email de contact) **sur demande expresse du propriétaire** ; concerts, noms de spectateurs et commandes y sont fictifs, jamais de vraies données de clients.
-- Régénérer : `npm run db:reset:local` (jamais le fichier d'installation `seed/*.local.sql`) → `npm run dev` → `python3 scripts/build-demo-site.py <dossier> --forbid "<mots réels à interdire>"`
-  (le script refuse de produire le site si `localhost` ou un mot interdit apparaît) → committer le dossier généré **sur `gh-pages`** (dépôt git temporaire, push `gh-pages`).
-- À refaire après toute modification visible de l'interface. Le gabarit de la page d'accueil est `scripts/demo-site/index.html`.
+| ID | Sév. | Où | Constat | Statut |
+|---|---|---|---|---|
+| B-01 | Critique | `src/index.tsx` (middleware) | Un formulaire multipart cassé provoquait une page « Panne » (500) sur toutes les routes POST (`parseBody` non rattrapé). Trouvé par le fuzz. | **Corrigé** : 400 « Formulaire illisible ». Tests `stability.test.ts` |
+| B-02 | Important | `src/services/orders.ts` (`startCheckout`), `src/routes/webhooks.ts` | Un paiement payé que plus aucune commande ne portait était acquitté (« ok ») sans rien faire : l'argent restait sans billet. Le lien pouvait aussi manquer après la création chez le prestataire. | **Corrigé** : rapprochement dans `services/reconcile.ts` (rattachement ou remboursement, invariants 13–15) ; fermeture du paiement créé quand le lien échoue. Tests : `mollie.test.ts` (B-02), `stripe-webhook.test.ts` |
+| B-03 | Important | `src/lib/security.ts` (`ipHash`) | Sans `HASH_SECRET` en production, le sel de repli public rendait les empreintes d'IP réversibles. `envGaps` le signalait, rien ne bloquait. | **Corrigé** : `ipHash` lève `MissingSecretError` hors développement et l'achat est refusé (503, cause journalisée). Tests : `hardening.test.ts` |
+| B-04 | Important | `src/services/mail.ts`, `src/index.tsx`, `src/routes/public.tsx`, `src/services/orders.ts` | Les journaux contenaient des adresses email (pilote d'envoi, erreurs d'envoi) et, dans l'erreur globale, des jetons de commande (`/o/<jeton>`). | **Corrigé** : `redactForLog` partout où un message peut contenir ces données. Tests : `hardening.test.ts` |
+| B-05 | Mineur | `src/services/orders.ts:444` (`closeExpiredProviderSessions`) | `LIMIT 20` sans tri ni compteur d'échecs : 20 paiements qui ne se ferment jamais bloquent la file. Retry à chaque passage (bruit, coût). | Ouvert — compteur de tentatives ou abandon sur erreur 4xx |
+| B-06 | Mineur | `src/services/orders.ts:409` (`refundOrder`) | Remboursement chez le prestataire **avant** la mise à jour de la base. Un échec entre les deux laisse la commande « payée » ; la relecture du montant restant (`mollie.ts` `refund`) rend le second essai sûr, mais rien ne le relance. | Ouvert — réconciliation |
+| B-07 | Mineur | `src/routes/public.tsx:180-196` | `GET /o/:token` modifie l'état (appel au prestataire + `fulfillOrder`). Un préchargement de navigateur peut le déclencher. | Ouvert — déplacer dans un POST ou un cron |
+| B-08 | Mineur | `src/routes/admin.tsx:225-232`, `:339` | Deux concerts créés avec le même titre au même moment : contrainte `UNIQUE(slug)` → 500 au lieu d'un message. | Ouvert — rattraper l'erreur d'INSERT |
+| B-09 | Mineur | `public/assets/scan.js:127, 152-156` | Les statistiques sont relues toutes les 15 s même onglet caché ; la caméra n'est pas libérée à `pagehide`. | Ouvert |
+| B-10 | Mineur | `src/services/orders.ts:84` + `src/routes/admin-ops.tsx` (caisse) | Un staff en caisse « espèces » peut vendre une catégorie `online = 0` (NIP). Le prix est 0 pour le NIP, donc sans effet financier, mais c'est une règle métier à confirmer. | Ouvert — décision |
+| B-11 | Mineur | `src/services/orders.ts:124-136` (`createOrder`) | La commande est insérée avant la réservation ; un crash entre les deux laisse une commande `pending` sans lignes (expire seule). | Ouvert — inoffensif |
+| B-12 | Info | `src/services/orders.ts` (`expireStaleOrders`) | Une réservation expirée pendant qu'un acheteur paie chez Mollie est reprise à la confirmation (re-réservation ou remboursement). Comportement voulu. | Accepté |
+| B-13 | Info | clés `pnk-…` | Préfixes d'idempotence conservés volontairement (voir §0). | Accepté |
+| B-14 | Info | `src/routes/webhooks.ts` (Stripe) | Un événement traité deux fois est rejoué (idempotent). `webhook_events` est écrit après traitement. | Accepté |
 
-## État d'avancement (mettre à jour)
-**Fait et vérifié (tests + navigateur local)**
-- [x] Parcours public complet : accueil, page concert (3 langues), achat, page commande + billets QR imprimables, facture, emails.
-- [x] Stock sans survente (testé : 20 achats simultanés / 5 places ; chaos aléatoire ×4 graines), paiement tardif, auto-remboursement.
-- [x] Paiement **Mollie** (défaut) : page hébergée, notification (id seul, relecture du paiement), retour acheteur, remboursement, fermeture des paiements périmés ; **Stripe** en option (webhook signé). **Testés contre des API simulées, jamais contre les vrais services.**
-- [x] Catégories de places : nom FR/EN/NL, prix, quota, vente en ligne oui/non, **petit texte**. **NIP = « Not Very Important Person » = invitations gratuites, jamais en vente en ligne** (créé à prix 0 et `online = 0` par le formulaire de concert ; généré via *Caisse / invités → Invitation gratuite*). Back-office : tableau de bord (KPI, courbe, canaux, remplissage), concerts (+ Standard/NIP/types libres, publier, dupliquer, annuler),
-      salles, commandes (recherche, remboursement, renvoi d'email), caisse/invités (impression directe), rapports + exports CSV,
-      réglages, équipe (3 rôles), journal d'audit.
-- [x] Scanner d'entrée (caméra BarcodeDetector/jsQR + saisie manuelle, anti double passage atomique, compteur). Le résultat s'efface après 10 s ; un billet resté devant la caméra n'est lu qu'une fois (relu après 2 s hors champ ; réessai à 4 s après un échec).
-- [x] Sécurité : Cloudflare Access (JWT RS256) + rôles, CSP, CSRF, anti-abus (limiteur + Turnstile optionnel), audit.
-- [x] 3 langues publiques, style punk, responsive (vérifié en mobile 375 px).
-- [x] 164 tests vitest + 5 essais du scanner verts ; `tsc` strict propre.
+Trouvés par le fuzz et les tests de rafale : **un seul 500 réel** (B-01). B-02 à B-04 corrigés le 7 décembre (tests dans `mollie`, `stripe-webhook`, `hardening`). Aucune survente, aucune facture en double, aucun billet en double dans les tests de rafale (60 achats pour 9 places, 50 scans, 20 validations, 5 passages du cron).
 
-**État du déploiement de test (workers.dev, au 2026-12-04)** : les deux Workers sont déployés (`billets` public, `pnk` back-office derrière Access), base D1 (EU) migrée jusqu'à `0005`, configuration de l'organisation, salles, secrets posés sur chaque Worker, Turnstile actif sur le site public. **Premier achat réel réussi** (Mollie en mode test : commande payée, billets émis, facture numérotée). Emails non envoyés tant qu'il n'y a pas de domaine (restent dans `email_outbox`). Scanner essayé par le propriétaire sur téléphone (retour « message qui reste » traité, à redéployer). Ensuite : essai d'un remboursement, domaine + emails, textes légaux, remise à zéro des commandes d'essai avant la vente.
+## 6. État d'avancement
+**Fait et vérifié**
+- Nom The Swamp partout (site, back-office, emails, factures, QR, docs). Migration 0006.
+- Mise en page calquée sur le site de l'organisation : en-tête, bandeau défilant, fenêtres à ombre décalée, boutons, mode nuit (front et back), footer légal (raison sociale, BCE).
+- Conditions générales `/cgu` en FR / EN / NL, remplies depuis les réglages ; `legal_email` réglable.
+- `npm run check` vert : tsc, 232 tests vitest, 5 essais scanner.
+- B-02 (paiements inconnus), B-03 (HASH_SECRET en prod), B-04 (journaux) corrigés, avec tests.
+- CGU : revente plafonnée au prix d'achat + frais de transaction, sans aucune marge (règle confirmée par le propriétaire ; texte à faire relire par un avocat) ; pas de note de crédit (décision du propriétaire).
+- Charge locale (`scripts/stress.mjs`, wrangler dev, D1 locale) : 21 173 requêtes en 45 s à 50 connexions, 0 erreur 5xx, p95 185 ms. Ce n'est pas une mesure de production.
+- Impression : 1, 2, 3, 4 billets → 1, 1, 2, 2 pages.
 
-**Vérification en réel** (je n'ai pas accès aux comptes : le propriétaire fait les essais), voir `docs/DEPLOY.md` §Recette :
-- [x] 2026-12-04 : achat Mollie en mode `test_…` sur le site public, widget et contrôle Turnstile.
-- [x] Connexion au back-office par Cloudflare Access (vrai JWT), constatée par le propriétaire.
-- [ ] Paiement avec une clé `live_…`, Apple Pay / Google Pay / Bancontact ; remboursement Mollie ; livraison de la notification `/webhooks/mollie` (à lire dans le tableau de bord Mollie).
-- [ ] Envoi réel via Cloudflare Email Service (domaine à activer) ; rendu de l'email dans Gmail/Outlook/Apple Mail.
-- [x] 2026-12-04 : scan sur le téléphone du propriétaire.
-- [ ] Scan sur les deux familles de téléphones (iOS Safari = jsQR ; Android Chrome = BarcodeDetector) ; impression papier réelle.
+**En attente du propriétaire** (détail dans `docs/QUESTIONS.md` et `docs/DEPLOY.md`)
+- Relecture juridique des conditions (avocat belge) et politique de confidentialité détaillée.
+- Compte Mollie de l'ASBL, clé `live_…`, test d'un vrai paiement puis remboursement.
+- Domaine d'envoi et Cloudflare Email Service ; rendu des emails.
+- Deux déploiements (`npm run deploy`) par le propriétaire ; Access ; `BOOTSTRAP_OWNERS` en secret.
+- Réglages de production : nom affiché, préfixe SWAMP, contact juridique, n° BCE, TVA.
+- Démo gh-pages : régénérer après relecture (`npm run db:reset:local` puis le script) ; ne pas pousser sans accord.
 
-**À faire / idées (non bloquant)** — priorisées dans `docs/QUESTIONS.md`
-- [ ] Notes de crédit numérotées pour les remboursements (aujourd'hui : facture marquée « remboursée »).
-- [ ] Remboursement partiel ; billets nominatifs / transfert ; codes promo ; frais de service.
-- [ ] Upload d'affiches (R2) ; back-office traduit EN/NL ; PDF des billets en pièce jointe ; Apple/Google Wallet.
-- [ ] Mode scanner hors-ligne (liste de codes en cache) si le réseau de la salle est mauvais.
-- [ ] Pages légales (CGV, confidentialité) : le lien CGV est un réglage, le texte reste à fournir par la salle.
+**Prochaines étapes (dev)** : B-05 (file d'expiration bloquable), B-06 (ordre remboursement / base), B-07 (`GET /o/:token` modifie l'état). B-10 attend une décision du propriétaire (NIP vendus en caisse « espèces »).
 
-**Bloqué en attente du propriétaire** : voir `docs/QUESTIONS.md` — mention de facture à TVA 0 %, compte Mollie (de l'ASBL ; confirmer qu'une ASBL est acceptée), nom de domaine (non urgent pour tester, requis avant la vente), connexion `wrangler login`, textes légaux, email d'expédition. Déjà répondu : NIP, identité de l'organisateur (nom, siège, n° d'entreprise, email), TVA 0 % (modifiable), Belgique, premier propriétaire.
-
-## Déroulé de travail attendu
-1. `npm run check` avant chaque commit. Messages de commit en français, concis, à l'impératif ; terminer par la ligne de co-auteur demandée.
-2. Nouvelle fonctionnalité : migration SQL (si schéma) → service → route → vue → i18n (3 langues) → tests → mettre à jour ce fichier.
-3. Vérifier visuellement dans le navigateur (desktop + mobile 375) toute modification de vue ; vérifier la console (violations CSP).
-4. Ne jamais déployer en production ni créer de ressources Cloudflare/Stripe sans demande explicite du propriétaire.
-5. Mettre à jour `docs/QUESTIONS.md` dès qu'une décision manque ; `docs/DEBUG-LOG.md` après chaque passe de debug.
+## 7. Historique court
+- 2026-12-04 : premier achat Mollie (mode test), scanner testé sur téléphone, correction « tous les paiements échouent » (`fetch` non lié).
+- 2026-12-07 : renommage The Swamp ; nouvelle mise en page ; conditions intégrées ; mode nuit ; migration 0006 ; fuzz et tests de rafale ; script de charge ; revue de code (§5).
+- 2026-12-07 (suite) : B-02 à B-04 corrigés avec tests ; revente plafonnée et pas de note de crédit dans les CGU.

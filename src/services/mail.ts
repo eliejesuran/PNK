@@ -3,7 +3,7 @@
 // Pilotes : "cloudflare" (Cloudflare Email Service, binding EMAIL), "resend" (API HTTP), "log" (dev : n'envoie rien).
 
 import type { Env } from '../env';
-import { parseMailbox } from '../lib/text';
+import { parseMailbox, redactForLog } from '../lib/text';
 
 export interface MailMessage {
   to: string;
@@ -36,7 +36,8 @@ async function transport(env: Env, row: OutboxRow): Promise<void> {
   const driver = env.MAIL_DRIVER ?? 'cloudflare';
   const fromRaw = env.MAIL_FROM;
   if (driver === 'log') {
-    console.log(`[mail:log] to=${row.to_email} subject=${row.subject}`);
+    // Pilote de développement : l'adresse du destinataire n'est pas journalisée (B-04).
+    console.log(`[mail:log] file=${row.id} sujet=${redactForLog(row.subject)}`);
     return;
   }
   if (!fromRaw) throw new Error('MAIL_FROM non configuré');
@@ -87,7 +88,7 @@ export async function deliver(env: Env, id: number): Promise<boolean> {
     await env.DB.prepare('UPDATE email_outbox SET status = ?2, last_error = ?3 WHERE id = ?1')
       .bind(id, giveUp ? 'failed' : 'queued', msg)
       .run();
-    console.error('mail delivery failed', id, msg);
+    console.error('mail delivery failed', id, redactForLog(msg));
     return false;
   }
 }

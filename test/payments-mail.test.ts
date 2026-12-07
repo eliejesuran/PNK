@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Paiement Stripe et emails : on simule les API externes pour vérifier ce que PNK envoie et comment il réagit aux pannes.
+// Paiement Stripe et emails : on simule les API externes pour vérifier ce que The Swamp envoie et comment il réagit aux pannes.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runScheduled } from '../src/index';
 import type { EmailSender } from '../src/env';
@@ -39,7 +39,7 @@ describe('StripeProvider (API simulée)', () => {
     currency: 'EUR',
     baseUrl: 'https://billets.example.org',
     expiresAtUnix: 1_800_000_000,
-    description: 'PNK #42',
+    description: 'The Swamp #42',
   };
 
   it('crée une session Checkout avec les bons paramètres', async () => {
@@ -133,7 +133,7 @@ describe('achat avec Stripe (API simulée) via le site', () => {
     expect(await count('SELECT COUNT(*) AS n FROM tickets')).toBe(2);
 
     // remboursement : appelle bien /refunds avec le payment_intent
-    const r = await refundOrder(e, paid, 'owner@pnk.test');
+    const r = await refundOrder(e, paid, 'owner@swamp.test');
     expect(r.ok).toBe(true);
     const refund = f.calls.find((c) => c.url.endsWith('/refunds'))!;
     expect(refund.body!.get('payment_intent')).toBe('pi_77');
@@ -158,7 +158,7 @@ describe('achat avec Stripe (API simulée) via le site', () => {
     const token = (await e.DB.prepare('SELECT token FROM orders').first<{ token: string }>())!.token;
     await http(`/o/${token}`);
     const order = (await e.DB.prepare('SELECT * FROM orders').first<OrderRow>())!;
-    const r = await refundOrder(e, order, 'owner@pnk.test');
+    const r = await refundOrder(e, order, 'owner@swamp.test');
     expect(r).toMatchObject({ ok: false });
     expect((r as { error: string }).error).toContain('insufficient_funds');
     expect((await e.DB.prepare('SELECT status FROM orders').first<{ status: string }>())!.status).toBe('paid');
@@ -173,7 +173,7 @@ describe('achat avec Stripe (API simulée) via le site', () => {
     const token = (await e.DB.prepare('SELECT token FROM orders').first<{ token: string }>())!.token;
     await http(`/o/${token}`);
     const order = (await e.DB.prepare('SELECT * FROM orders').first<OrderRow>())!;
-    expect((await refundOrder(e, order, 'owner@pnk.test')).ok).toBe(true);
+    expect((await refundOrder(e, order, 'owner@swamp.test')).ok).toBe(true);
     expect((await e.DB.prepare('SELECT status FROM orders').first<{ status: string }>())!.status).toBe('refunded');
     expect(await count("SELECT COUNT(*) AS n FROM tickets WHERE status = 'void'")).toBe(2);
   });
@@ -214,7 +214,7 @@ describe('emails', () => {
     await vi.waitFor(() => expect(sent.length).toBe(1));
     const m = sent[0]!;
     expect(m.to).toBe('jean@example.com');
-    expect(m.from).toEqual({ name: 'PNK', email: 'billets@pnk.test' });
+    expect(m.from).toEqual({ name: 'The Swamp', email: 'billets@swamp.test' });
     expect(m.subject).toBe('Tes billets pour Les Sales Gosses');
     expect(m.html!).toContain(`http://localhost/o/${token}`);
     expect(m.html!).toContain(`http://localhost/o/${token}/invoice`);
@@ -233,7 +233,7 @@ describe('emails', () => {
     const c = f.calls[0]!;
     expect(c.url).toBe('https://api.resend.com/emails');
     expect(c.headers['authorization']).toBe('Bearer re_test_key');
-    expect(JSON.parse(c.raw)).toMatchObject({ from: 'PNK <billets@pnk.test>', to: ['jean@example.com'] });
+    expect(JSON.parse(c.raw)).toMatchObject({ from: 'The Swamp <billets@swamp.test>', to: ['jean@example.com'] });
   });
 
   it('panne d’envoi : la commande reste payée, l’email est réessayé puis abandonné après 5 essais', async () => {

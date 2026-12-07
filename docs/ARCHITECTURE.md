@@ -2,7 +2,7 @@
 
 ## Vue d'ensemble
 ```
-Navigateur ──HTTPS──▶ Cloudflare ──▶ Worker PNK (Hono, SSR) ──▶ D1 (SQLite)
+Navigateur ──HTTPS──▶ Cloudflare ──▶ Worker The Swamp (Hono, SSR) ──▶ D1 (SQLite)
                          │                 │  ├─▶ Mollie API (paiement, remboursement) ◀── notification (id seul)
                          │                 │  │   (ou Stripe : webhook signé)
    Access (JWT) devant   │                 │  └─▶ Email Service / Resend
@@ -37,7 +37,7 @@ fulfillOrder : (re-réserve si expiré, sinon remboursement auto) → UPDATE ord
 Caisse/invités : même chemin (`createOrder` → `fulfillOrder`) sans paiement externe, redirection vers la page d'impression.
 
 ## Billet et contrôle
-Le QR contient `PNK:` + 16 caractères Crockford. Pas de signature : le code (80 bits aléatoires) est vérifié en base.
+Le QR contient `SWAMP:` + 16 caractères Crockford. Pas de signature : le code (80 bits aléatoires) est vérifié en base.
 `POST /api/scan` : `UPDATE tickets SET checked_in_at … WHERE code=? AND event_id=? AND status='valid' AND checked_in_at IS NULL RETURNING …`
 — une seule instruction, donc deux scans simultanés ne passent jamais tous les deux. Sinon on explique pourquoi (déjà entré, autre concert, annulé, inconnu).
 

@@ -5,6 +5,11 @@ import type { Lang } from '../env';
 import { isLang } from '../i18n';
 import { DEFAULT_TZ, isValidTimeZone } from '../lib/time';
 
+/** Nom de la billetterie tant que l'organisation n'en a pas choisi un autre (back-office, Réglages). */
+export const DEFAULT_ORG_NAME = 'The Swamp';
+/** Préfixe des numéros de facture tant que les réglages ne le précisent pas (SWAMP-2026-00001). */
+export const DEFAULT_INVOICE_PREFIX = 'SWAMP';
+
 export interface Settings {
   org_name: string;
   org_legal_name: string;
@@ -12,6 +17,8 @@ export interface Settings {
   org_company_number: string;
   org_vat_number: string;
   org_email: string;
+  /** Adresse pour les demandes légales (CGU, données personnelles, droit à l'image). Vide = org_email. */
+  legal_email: string;
   org_phone: string;
   org_website: string;
   timezone: string;
@@ -30,6 +37,7 @@ export const SETTING_KEYS = [
   'org_company_number',
   'org_vat_number',
   'org_email',
+  'legal_email',
   'org_phone',
   'org_website',
   'timezone',
@@ -51,19 +59,20 @@ export async function getSettings(db: D1Database): Promise<Settings> {
   const lang = str('default_lang', 'fr');
   const vat = Number.parseInt(str('default_vat_bp', '600'), 10);
   return {
-    org_name: str('org_name', 'PNK'),
+    org_name: str('org_name', DEFAULT_ORG_NAME),
     org_legal_name: str('org_legal_name'),
     org_address: str('org_address'),
     org_company_number: str('org_company_number'),
     org_vat_number: str('org_vat_number'),
     org_email: str('org_email'),
+    legal_email: str('legal_email'),
     org_phone: str('org_phone'),
     org_website: str('org_website'),
     timezone: isValidTimeZone(tz) ? tz : DEFAULT_TZ,
     currency: str('currency', 'EUR'),
     default_vat_bp: Number.isFinite(vat) ? vat : 600,
     default_lang: isLang(lang) ? lang : 'fr',
-    invoice_prefix: str('invoice_prefix', 'PNK').replace(/[^A-Za-z0-9]/g, '').slice(0, 10) || 'PNK',
+    invoice_prefix: str('invoice_prefix', DEFAULT_INVOICE_PREFIX).replace(/[^A-Za-z0-9]/g, '').slice(0, 10) || DEFAULT_INVOICE_PREFIX,
     invoice_footer: str('invoice_footer'),
     terms_url: str('terms_url'),
   };
@@ -86,7 +95,6 @@ export function setupGaps(s: Settings): string[] {
   if (!s.org_legal_name) gaps.push('Raison sociale de l’organisateur (obligatoire sur les factures)');
   if (!s.org_address) gaps.push('Adresse de l’organisateur (obligatoire sur les factures)');
   if (!s.org_company_number && !s.org_vat_number) gaps.push('Numéro d’entreprise (BCE) ou de TVA (obligatoire sur les factures)');
-  if (!s.org_email) gaps.push('Email de contact');
-  if (!s.terms_url) gaps.push('Lien vers les conditions de vente');
+  if (!s.org_email && !s.legal_email) gaps.push('Email de contact (ou email pour les demandes légales)');
   return gaps;
 }

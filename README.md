@@ -1,4 +1,4 @@
-# PNK — billetterie punk, in-house
+# The Swamp — billetterie, in-house
 
 Une billetterie pour salle de concert : **robuste, dématérialisée, imprimable, pas chère**, sans commission de plateforme.
 Tourne sur Cloudflare (Workers + D1), logiciel libre sous **GNU AGPL-3.0**.
@@ -24,7 +24,11 @@ Tourne sur Cloudflare (Workers + D1), logiciel libre sous **GNU AGPL-3.0**.
 - **Équipe** : propriétaire / gestionnaire / contrôle (scanner seul).
 
 **Fiabilité** : jamais de survente (même avec des centaines d'achats simultanés), paiement idempotent (webhook + page de retour),
-numérotation des factures sans trou, remboursement automatique si un paiement arrive trop tard, emails mis en file et réessayés.
+numérotation des factures sans trou, remboursement automatique si un paiement arrive trop tard, paiement reçu sans commande rattaché ou remboursé automatiquement, emails mis en file et réessayés.
+
+**Pages légales** : conditions générales d’utilisation et de vente intégrées au site (`/cgu`, FR / EN / NL). Les coordonnées de l’organisation et le contact juridique se règlent dans le back-office (Réglages). Le texte est un modèle : il doit être relu par un avocat avant la vente.
+
+**Stabilité** : une suite de tests de rafale et de requêtes mal formées tourne avec `npm run check`. Pour un test de charge sur une instance lancée : `node scripts/stress.mjs http://127.0.0.1:8787 --seconds 30 --concurrency 20`.
 
 ## Démarrer en local
 
@@ -37,7 +41,7 @@ npm run db:reset:local             # crée la base locale + 3 concerts de démo
 npm run dev                        # http://localhost:8787  (back-office : /admin)
 ```
 
-En local, `/admin` s'ouvre directement (identité `dev@pnk.local`, propriétaire) et le paiement est un **faux écran** « Payer / Échouer ».
+En local, `/admin` s'ouvre directement (identité `dev@swamp.local`, propriétaire) et le paiement est un **faux écran** « Payer / Échouer ».
 Ces deux facilités sont **désactivées automatiquement** hors `ENVIRONMENT=development` et hors `localhost`.
 
 ```bash
@@ -65,7 +69,7 @@ Les questions encore ouvertes pour finir (TVA, identité légale, sens de « NIP
 ## Licence
 
 **GNU Affero General Public License v3.0 ou ultérieure** (`AGPL-3.0-or-later`) — voir [LICENSE](LICENSE).
-Tu peux utiliser, étudier, modifier et redistribuer PNK. Si tu en fournis une version modifiée à des utilisateurs via un réseau
+Tu peux utiliser, étudier, modifier et redistribuer The Swamp. Si tu en fournis une version modifiée à des utilisateurs via un réseau
 (c'est un site web), tu dois leur en proposer le code source sous la même licence. Chaque fichier source porte son en-tête SPDX.
 
 Les contributions sont bienvenues : voir [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// PNK — point d'entrée du Worker : assemblage des routes, sécurité, tâches planifiées.
+// The Swamp — point d'entrée du Worker : assemblage des routes, sécurité, tâches planifiées.
 
 import { Hono } from 'hono';
 import { appContext, viewCtx } from './ctx';
 import type { AppEnv, Env } from './env';
 import { t } from './i18n';
 import { sameOriginOnly, securityHeaders } from './lib/security';
+import { redactForLog } from './lib/text';
 import { requireRole } from './middleware';
 import { adminRoutes } from './routes/admin';
 import { opsRoutes } from './routes/admin-ops';
@@ -20,6 +21,22 @@ const app = new Hono<AppEnv>();
 app.use('*', securityHeaders);
 app.use('*', sameOriginOnly);
 app.use('*', appContext);
+
+// Formulaire illisible (multipart cassé, octets invalides) : réponse 400 propre au lieu d'une panne 500.
+// Hono garde le résultat du premier parsing : les routes relisent ensuite le même corps sans le relire.
+app.use('*', async (c, next) => {
+  const writes = c.req.method === 'POST' || c.req.method === 'PUT' || c.req.method === 'PATCH';
+  const isForm = /multipart\/form-data|application\/x-www-form-urlencoded/i.test(c.req.header('content-type') ?? '');
+  if (writes && isForm && !/^\/(webhooks|api)\//.test(c.req.path)) {
+    try {
+      await c.req.parseBody();
+    } catch {
+      const lang = c.get('lang') ?? 'fr';
+      return c.html(<ErrorView {...viewCtx(c)} code={400} title={t(lang, 'err.bad_title')} text={t(lang, 'err.bad_text')} />, 400);
+    }
+  }
+  return next();
+});
 
 app.route('/', webhookRoutes);
 
@@ -58,7 +75,8 @@ app.notFound((c) => {
 });
 
 app.onError((err, c) => {
-  console.error('unhandled error', c.req.method, c.req.path, err instanceof Error ? (err.stack ?? err.message) : err);
+  // Chemin et message journalisés sans jeton de commande ni adresse email (B-04).
+  console.error('unhandled error', c.req.method, redactForLog(c.req.path), redactForLog(err instanceof Error ? (err.stack ?? err.message) : String(err)));
   const lang = c.get('lang') ?? 'fr';
   if (c.req.path.startsWith('/api/')) return c.json({ error: 'server_error' }, 500);
   try {

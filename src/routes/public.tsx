@@ -5,10 +5,10 @@ import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
 import { isDev } from '../env';
 import { isLang, t } from '../i18n';
-import { isOrderToken } from '../lib/ids';
+import { isOrderToken, qrPayload } from '../lib/ids';
 import { qrPng } from '../lib/qr';
-import { baseUrlOf, ipHash, verifyTurnstile } from '../lib/security';
-import { clampInt, clean, cleanMultiline, isEmail } from '../lib/text';
+import { MissingSecretError, baseUrlOf, ipHash, verifyTurnstile } from '../lib/security';
+import { clampInt, clean, cleanMultiline, isEmail, redactForLog } from '../lib/text';
 import { viewCtx } from '../ctx';
 import { getEventById, getEventBySlug, homeAvailability, listPublicEvents, salesState, ticketTypesWithStock } from '../services/events';
 import {
@@ -23,7 +23,9 @@ import {
 } from '../services/orders';
 import { providerFor } from '../services/payments';
 import { invoiceNumber, type EventWithVenue } from '../services/types';
+import { resolveCgu } from '../legal';
 import { ErrorView } from '../views/errors';
+import { LegalView } from '../views/legal';
 import {
   EventView,
   HomeView,
@@ -46,6 +48,13 @@ publicRoutes.get('/', async (c) => {
   const stock = await homeAvailability(c.env.DB, now);
   const items: HomeEvent[] = events.map((event) => ({ event, ...(stock.get(event.id) ?? { soldOut: false, minPriceCents: null }) }));
   return c.html(<HomeView {...viewCtx(c)} events={items} currency={c.get('settings').currency} />);
+});
+
+// ---------- Conditions générales (texte intégré, 3 langues) ----------
+
+publicRoutes.get('/cgu', (c) => {
+  const ctx = viewCtx(c);
+  return c.html(<LegalView {...ctx} doc={resolveCgu(ctx.lang, c.get('settings'))} />);
 });
 
 // ---------- Page concert ----------
@@ -133,7 +142,15 @@ publicRoutes.post('/e/:slug/checkout', async (c) => {
   if (!isEmail(values.email)) return fail('err.email');
   if (!values.terms) return fail('err.terms');
 
-  const ip = await ipHash(env, c.req.raw);
+  let ip: string;
+  try {
+    ip = await ipHash(env, c.req.raw);
+  } catch (err) {
+    if (!(err instanceof MissingSecretError)) throw err;
+    // Configuration incomplète en production (B-03) : aucun achat tant que le secret n'est pas posé. Le tableau de bord le signale.
+    console.error(err.message);
+    return fail('err.payment', undefined, 503);
+  }
   if (!(await verifyTurnstile(env, str('cf-turnstile-response') || null, c.req.header('cf-connecting-ip') ?? null))) {
     return fail('err.captcha');
   }
@@ -185,7 +202,7 @@ publicRoutes.get('/o/:token', async (c) => {
         else if (st.expired) await cancelOrder(env, order, 'expired');
         order = (await getOrderByToken(env.DB, token)) ?? order;
       } catch (e) {
-        console.error('retrieveSession failed', order.id, e instanceof Error ? e.message : e);
+        console.error('retrieveSession failed', order.id, redactForLog(e instanceof Error ? e.message : String(e)));
       }
     }
   }
@@ -238,7 +255,7 @@ publicRoutes.get('/q/:file', async (c) => {
   if (!m) return c.notFound();
   const row = await c.env.DB.prepare('SELECT 1 AS ok FROM tickets WHERE code = ?1').bind(m[1]!).first();
   if (!row) return c.notFound();
-  const png = qrPng(`PNK:${m[1]}`, 6);
+  const png = qrPng(qrPayload(m[1]!), 6);
   return new Response(png, {
     headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400, immutable', 'X-Robots-Tag': 'noindex' },
   });

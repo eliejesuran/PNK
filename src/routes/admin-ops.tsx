@@ -274,6 +274,8 @@ opsRoutes.post('/admin/settings', async (c) => {
   if (!orgName) errors.push('Le nom affiché est obligatoire.');
   const email = clean(str(b, 'org_email'), 254).toLowerCase();
   if (email && !isEmail(email)) errors.push('Email de contact invalide.');
+  const legalEmail = clean(str(b, 'legal_email'), 254).toLowerCase();
+  if (legalEmail && !isEmail(legalEmail)) errors.push('Email pour les demandes légales invalide.');
   const vat = parseRatePercentToBp(str(b, 'default_vat'));
   if (vat === null) errors.push('TVA par défaut invalide (0 à 30).');
   const tz = clean(str(b, 'timezone'), 60);
@@ -295,6 +297,7 @@ opsRoutes.post('/admin/settings', async (c) => {
     org_company_number: clean(str(b, 'org_company_number'), 40),
     org_vat_number: clean(str(b, 'org_vat_number'), 40),
     org_email: email,
+    legal_email: legalEmail,
     org_phone: clean(str(b, 'org_phone'), 40),
     org_website: website,
     timezone: tz,
@@ -313,6 +316,7 @@ opsRoutes.post('/admin/settings', async (c) => {
     org_company_number: draft.org_company_number,
     org_vat_number: draft.org_vat_number,
     org_email: draft.org_email,
+    legal_email: draft.legal_email,
     org_phone: draft.org_phone,
     org_website: draft.org_website,
     timezone: draft.timezone,

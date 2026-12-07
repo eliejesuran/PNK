@@ -5,9 +5,12 @@
 
 import { hmacHex, timingSafeEqual } from '../../lib/ids';
 import {
+  PAYMENT_APP_TAG,
   PaymentError,
+  readPaymentMetadata,
   type CreateCheckoutArgs,
   type PaymentProvider,
+  type PaymentRecord,
   type SessionState,
 } from './types';
 
@@ -56,6 +59,7 @@ export class StripeProvider implements PaymentProvider {
       cancel_url: `${a.baseUrl}/o/${a.token}?cancelled=1`,
       expires_at: a.expiresAtUnix,
       'metadata[order_id]': String(a.orderId),
+      'metadata[app]': PAYMENT_APP_TAG,
       'payment_intent_data[metadata][order_id]': String(a.orderId),
       'payment_intent_data[description]': a.description,
     };
@@ -77,6 +81,15 @@ export class StripeProvider implements PaymentProvider {
     );
     const pi = typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent?.id ?? null);
     return { paid: s.payment_status === 'paid', expired: s.status === 'expired', paymentId: pi };
+  }
+
+  async retrievePayment(sessionId: string): Promise<PaymentRecord> {
+    const s = await this.call<{ id: string; payment_status: string; payment_intent: string | { id: string } | null; metadata?: unknown }>(
+      'GET',
+      `/checkout/sessions/${encodeURIComponent(sessionId)}`,
+    );
+    const pi = typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent?.id ?? '');
+    return { sessionId: s.id, paymentId: pi, paid: s.payment_status === 'paid', ...readPaymentMetadata(s.metadata) };
   }
 
   async refund(paymentId: string, idempotencyKey: string): Promise<void> {

@@ -2,7 +2,7 @@
 // En-têtes de sécurité, anti-CSRF, empreinte d'IP, vérification Turnstile.
 
 import type { MiddlewareHandler } from 'hono';
-import type { AppEnv, Env } from '../env';
+import { isDev, type AppEnv, type Env } from '../env';
 import { hmacHex } from './ids';
 
 export const CSP = [
@@ -59,10 +59,26 @@ export const sameOriginOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
   return c.text('Forbidden (cross-site request)', 403);
 };
 
-/** Empreinte (HMAC) de l'IP : sert à limiter les abus sans stocker l'adresse en clair. */
+/** Secret indispensable qui manque (B-03). Le message ne contient aucune donnée personnelle. */
+export class MissingSecretError extends Error {
+  constructor(readonly secret: string) {
+    super(`${secret} manquant : à poser avec « wrangler secret put ${secret} » avant d’accepter des achats`);
+    this.name = 'MissingSecretError';
+  }
+}
+
+/**
+ * Empreinte (HMAC) de l'IP : sert à limiter les abus sans stocker l'adresse en clair.
+ * En production, sans HASH_SECRET, on refuse (MissingSecretError) plutôt que de hacher avec un sel public (B-03).
+ */
 export async function ipHash(env: Env, req: Request): Promise<string> {
   const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
-  return (await hmacHex(env.HASH_SECRET ?? 'pnk-unsalted', `ip:${ip}`)).slice(0, 32);
+  let secret = env.HASH_SECRET;
+  if (!secret) {
+    if (!isDev(env)) throw new MissingSecretError('HASH_SECRET');
+    secret = 'swamp-dev-only'; // développement local uniquement, sans données réelles
+  }
+  return (await hmacHex(secret, `ip:${ip}`)).slice(0, 32);
 }
 
 export function baseUrlOf(env: Env, req: Request): string {

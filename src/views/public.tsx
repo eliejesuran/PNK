@@ -20,7 +20,7 @@ import {
   type TicketTypeStock,
   type TicketWithType,
 } from '../services/types';
-import { Page, type OrgInfo } from './layout';
+import { LOGO_SRC, Page, type OrgInfo } from './layout';
 
 export interface Ctx {
   lang: Lang;
@@ -39,50 +39,98 @@ export interface HomeEvent {
   minPriceCents: number | null;
 }
 
-export const HomeView: FC<Ctx & { events: HomeEvent[]; currency: string }> = ({ lang, org, url, tz, events, currency }) => (
-  <Page lang={lang} title={`${org.name} — ${t(lang, 'home.title')}`} description={t(lang, 'home.tagline')} org={org} url={url}>
-    <section class="hero">
-      <p class="tag">{t(lang, 'home.tagline')}</p>
-      <h1>
-        <em>{t(lang, 'home.title')}</em>
-      </h1>
-    </section>
-    {events.length === 0 ? (
-      <p class="empty">{t(lang, 'home.empty')}</p>
-    ) : (
-      <ol class="events">
-        {events.map(({ event: e, soldOut, minPriceCents }) => {
-          const d = dateParts(e.starts_at, lang, tz);
-          const cancelled = e.status === 'cancelled';
-          return (
-            <li class={`poster${cancelled ? ' off' : ''}`}>
-              {cancelled ? <span class="sticker">{t(lang, 'event.cancelled')}</span> : soldOut ? <span class="sticker">{t(lang, 'event.soldout')}</span> : null}
-              <div class="date" aria-hidden="true">
-                <span>{d.weekday}</span>
-                <b>{d.day}</b>
-                <span>{d.month}</span>
-                <small>{d.time}</small>
-              </div>
-              <div class="body">
-                <h2>
-                  <a class="nolink" href={`/e/${encodeURIComponent(e.slug)}`}>{e.title}</a>
-                </h2>
-                {e.subtitle ? <p class="sub">{e.subtitle}</p> : null}
-                <p class="where">
-                  {formatDate(e.starts_at, lang, tz)} · {venueLine(e)}
-                  {minPriceCents !== null ? ` · ${minPriceCents === 0 ? t(lang, 'event.free') : formatMoney(minPriceCents, lang, currency)}` : ''}
-                </p>
-                <a class="btn" href={`/e/${encodeURIComponent(e.slug)}`}>
-                  {t(lang, 'home.see')}
-                </a>
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-    )}
-  </Page>
-);
+export const HomeView: FC<Ctx & { events: HomeEvent[]; currency: string }> = ({ lang, org, url, tz, events, currency }) => {
+  const next = events.find((x) => x.event.status !== 'cancelled');
+  const ticker = next
+    ? `!! ${t(lang, 'home.next')} // ${next.event.title} · ${formatDate(next.event.starts_at, lang, tz)} -- ${t(lang, 'home.see')}`
+    : `!! ${org.name} // ${t(lang, 'home.tagline')}`;
+  return (
+    <Page lang={lang} title={`${org.name} — ${t(lang, 'home.title')}`} description={t(lang, 'home.tagline')} org={org} url={url} ticker={ticker}>
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-logo">
+          <img src={LOGO_SRC} alt="" width="240" height="240" />
+        </div>
+        <div class="hero-text">
+          <p class="kicker">{t(lang, 'home.kicker')}</p>
+          <h1 id="hero-title">{org.name}</h1>
+          <p class="tag">{t(lang, 'home.tagline')}</p>
+        </div>
+      </section>
+
+      <section class="win" aria-labelledby="events-title">
+        <header class="win-head">
+          <span class="win-no">01</span>
+          <h2 id="events-title">{t(lang, 'home.title')}</h2>
+          <span class="win-x" aria-hidden="true">×</span>
+        </header>
+        <div class="win-body">
+          {events.length === 0 ? (
+            <p class="empty">{t(lang, 'home.empty')}</p>
+          ) : (
+            <ol class="events">
+              {events.map(({ event: e, soldOut, minPriceCents }) => {
+                const d = dateParts(e.starts_at, lang, tz);
+                const cancelled = e.status === 'cancelled';
+                return (
+                  <li class={`poster${cancelled ? ' off' : ''}`}>
+                    {cancelled ? <span class="sticker">{t(lang, 'event.cancelled')}</span> : soldOut ? <span class="sticker">{t(lang, 'event.soldout')}</span> : null}
+                    <div class="date" aria-hidden="true">
+                      <span>{d.weekday}</span>
+                      <b>{d.day}</b>
+                      <span>{d.month}</span>
+                      <small>{d.time}</small>
+                    </div>
+                    <div class="body">
+                      <h3>
+                        <a class="nolink" href={`/e/${encodeURIComponent(e.slug)}`}>
+                          {e.title}
+                        </a>
+                      </h3>
+                      {e.subtitle ? <p class="sub">{e.subtitle}</p> : null}
+                      <p class="where">
+                        {formatDate(e.starts_at, lang, tz)} · {venueLine(e)}
+                        {minPriceCents !== null ? ` · ${minPriceCents === 0 ? t(lang, 'event.free') : formatMoney(minPriceCents, lang, currency)}` : ''}
+                      </p>
+                      <a class="btn" href={`/e/${encodeURIComponent(e.slug)}`}>
+                        {t(lang, 'home.see')}
+                      </a>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      </section>
+
+      <section class="win" aria-labelledby="info-title">
+        <header class="win-head">
+          <span class="win-no">02</span>
+          <h2 id="info-title">{t(lang, 'home.info_title')}</h2>
+          <span class="win-x" aria-hidden="true">×</span>
+        </header>
+        <div class="win-body">
+          <ul class="info-list">
+            <li>{t(lang, 'home.info_1')}</li>
+            <li>{t(lang, 'home.info_2')}</li>
+            <li>{t(lang, 'home.info_3')}</li>
+            <li>{t(lang, 'home.info_4')}</li>
+          </ul>
+          <div class="actions">
+            <a class="btn ghost" href={org.termsUrl}>
+              {t(lang, 'home.read_terms')}
+            </a>
+            {org.contactEmail ? (
+              <a class="btn ghost" href={`mailto:${org.contactEmail}`}>
+                {t(lang, 'home.write')}
+              </a>
+            ) : null}
+          </div>
+        </div>
+      </section>
+    </Page>
+  );
+};
 
 // ---------- Page concert ----------
 
@@ -154,7 +202,7 @@ export const EventView: FC<
           ) : null}
         </article>
 
-        <aside class="paper tape buy" aria-labelledby="tickets-h">
+        <aside class="paper buy" aria-labelledby="tickets-h">
           <h2 id="tickets-h">{t(lang, 'event.tickets')}</h2>
           {error ? (
             <div class="alert err" role="alert">
@@ -595,7 +643,7 @@ export const InvoiceView: FC<
 
 export const MockPayView: FC<Ctx & { order: OrderRow; currency: string }> = ({ lang, org, url, order, currency }) => (
   <Page lang={lang} title="Paiement factice" org={org} url={url} noindex>
-    <section class="paper tape narrow">
+    <section class="paper narrow">
       <p class="marker">DEV</p>
       <h1>Paiement factice</h1>
       <p>

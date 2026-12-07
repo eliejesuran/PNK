@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Bindings Cloudflare et variables d'environnement de PNK.
+// Bindings Cloudflare et variables d'environnement de The Swamp.
 
 import type { Settings } from './services/settings';
 
-/** Sous-ensemble du binding Cloudflare Email Service utilisé par PNK. */
+/** Sous-ensemble du binding Cloudflare Email Service utilisé par The Swamp. */
 export interface EmailSender {
   send(message: {
     to: string;

@@ -1,5 +1,5 @@
 {
-  // PNK — config Cloudflare Workers. Voir docs/DEPLOY.md avant de déployer.
+  // The Swamp — config Cloudflare Workers. Voir docs/DEPLOY.md avant de déployer.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pnk",
   "main": "src/index.tsx",
@@ -33,7 +33,7 @@
     "ENVIRONMENT": "production",
     "PAYMENT_PROVIDER": "mollie",
     "MAIL_DRIVER": "cloudflare",
-    "MAIL_FROM": "PNK <billets@example.org>",
+    "MAIL_FROM": "The Swamp <billets@example.org>",
     // URL publique de la billetterie, sans slash final (utilisée dans les emails et retours de paiement).
     "BASE_URL": "https://billets.example.org",
     // Cloudflare Access : domaine d'équipe (xxx.cloudflareaccess.com) et AUD de l'application.

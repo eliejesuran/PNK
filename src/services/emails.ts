@@ -9,9 +9,10 @@ import { formatTicketCode } from '../lib/ids';
 import type { EventWithVenue, OrderRow, TicketWithType } from './types';
 import { typeName } from './types';
 
-const RED = '#e10b17';
-const INK = '#0b0b0b';
-const PAPER = '#f4efe6';
+// Palette de la charte The Swamp (voir public/assets/swamp.css). Les emails ne peuvent pas lire la feuille de style : couleurs en ligne.
+const ACCENT = '#1c63ff'; // bleu : boutons et date
+const INK = '#050505';
+const PAPER = '#ffffff';
 
 function shell(lang: Lang, orgName: string, preheader: string, inner: string, footer: string): string {
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(orgName)}</title></head>
@@ -19,14 +20,14 @@ function shell(lang: Lang, orgName: string, preheader: string, inner: string, fo
 <span style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(preheader)}</span>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${INK};"><tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">
-<tr><td style="background:${RED};padding:14px 20px;border:3px solid ${PAPER};font-family:Impact,'Arial Black',sans-serif;font-size:34px;letter-spacing:4px;color:${PAPER};text-transform:uppercase;">${esc(orgName)}</td></tr>
+<tr><td style="background:${ACCENT};padding:14px 20px;border:3px solid ${PAPER};font-family:'Arial Black',Arial,sans-serif;font-size:34px;letter-spacing:4px;color:${PAPER};text-transform:uppercase;">${esc(orgName)}</td></tr>
 <tr><td style="background:${PAPER};padding:24px 20px;border:3px solid ${PAPER};border-top:0;font-size:15px;line-height:1.5;">${inner}</td></tr>
 <tr><td style="padding:14px 4px;font-size:12px;color:${PAPER};opacity:.8;">${footer}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 
 function button(href: string, label: string, primary = true): string {
-  const bg = primary ? RED : INK;
+  const bg = primary ? ACCENT : INK;
   return `<a href="${esc(href)}" style="display:inline-block;margin:6px 8px 6px 0;padding:12px 18px;background:${bg};color:${PAPER};text-decoration:none;font-weight:bold;text-transform:uppercase;letter-spacing:1px;border:3px solid ${INK};">${esc(label)}</a>`;
 }
 
@@ -63,8 +64,8 @@ export function ticketsEmail(i: TicketsEmailInput): { subject: string; html: str
   const inner = `
 <p style="margin:0 0 12px;font-weight:bold;">${esc(t(lang, 'mail.hello', { name }))}</p>
 <p style="margin:0 0 16px;">${esc(t(lang, 'mail.tickets_body'))}</p>
-<div style="border-left:6px solid ${RED};padding:4px 12px;margin:0 0 16px;">
-<div style="font-family:Impact,'Arial Black',sans-serif;font-size:26px;text-transform:uppercase;line-height:1.1;">${esc(i.event.title)}</div>
+<div style="border-left:6px solid ${ACCENT};padding:4px 12px;margin:0 0 16px;">
+<div style="font-family:'Arial Black',Arial,sans-serif;font-size:26px;text-transform:uppercase;line-height:1.1;">${esc(i.event.title)}</div>
 <div><b>${esc(t(lang, 'mail.when'))}</b> ${esc(when)}${i.event.doors_at ? ` (${esc(t(lang, 'ticket.doors', { time: formatTime(i.event.doors_at, lang, i.timezone) }))})` : ''}</div>
 <div><b>${esc(t(lang, 'mail.where'))}</b> ${esc(where)}</div></div>
 ${qrs}${more}

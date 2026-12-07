@@ -73,7 +73,7 @@ describe('invariants sous charge aléatoire', () => {
       const rand = rng(seed);
       const pick = <T,>(a: T[]): T | undefined => a[Math.floor(rand() * a.length)];
       const s = await seedEvent({ standardQuota: 12, nipQuota: 4, capacity: 40 });
-      const staffEmail = 'owner@pnk.test';
+      const staffEmail = 'owner@swamp.test';
       void staffEmail;
 
       const pendingTokens = async () => (await e.DB.prepare("SELECT token FROM orders WHERE status = 'pending'").all<{ token: string }>()).results.map((r) => r.token);

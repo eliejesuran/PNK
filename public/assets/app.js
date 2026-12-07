@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* PNK — petits comportements d'amélioration progressive. Tout fonctionne aussi sans JavaScript. */
+/* The Swamp — petits comportements d'amélioration progressive. Tout fonctionne aussi sans JavaScript. */
 (function () {
   'use strict';
 

@@ -10,6 +10,7 @@
 
 import type { Env, Lang } from '../env';
 import { newOrderToken, newTicketCode } from '../lib/ids';
+import { redactForLog } from '../lib/text';
 import { addMinutesIso, dayKey, nowIso } from '../lib/time';
 import { audit } from './audit';
 import { refundEmail, ticketsEmail } from './emails';
@@ -208,8 +209,9 @@ export async function startCheckout(
     qty: i.qty,
     unitCents: i.unitCents,
   }));
+  let session: { sessionId: string; url: string } | null = null;
   try {
-    const session = await provider.createCheckout({
+    session = await provider.createCheckout({
       orderId: order.id,
       token: order.token,
       email: order.email,
@@ -219,7 +221,7 @@ export async function startCheckout(
       baseUrl,
       // depuis « maintenant » (et non created_at) : Stripe exige ≥ 30 min dans le futur, même si la création de session a tardé
       expiresAtUnix: Math.floor(Date.now() / 1000) + STRIPE_SESSION_MINUTES * 60,
-      description: `PNK #${order.id} — ${event.title}`.slice(0, 250),
+      description: `The Swamp #${order.id} — ${event.title}`.slice(0, 250),
     });
     await env.DB.prepare('UPDATE orders SET provider = ?2, provider_session_id = ?3, checkout_url = ?4 WHERE id = ?1')
       .bind(order.id, provider.name, session.sessionId, session.url)
@@ -227,7 +229,13 @@ export async function startCheckout(
     return { kind: 'redirect', url: session.url };
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
-    console.error('createCheckout failed', order.id, reason);
+    console.error('createCheckout failed', order.id, redactForLog(reason));
+    // Paiement créé chez le prestataire mais pas relié à la commande : on le ferme, pour qu'il ne puisse plus être payé (B-02).
+    if (session) {
+      await provider
+        .expireSession(session.sessionId)
+        .catch((err: unknown) => console.error('expireSession failed', order.id, redactForLog(err instanceof Error ? err.message : String(err))));
+    }
     await recordPaymentError(env.DB, order.id, reason);
     await cancelOrder(env, order, 'cancelled');
     return { kind: 'unavailable' };
@@ -370,7 +378,7 @@ async function notifyPaid(env: Env, order: OrderRow, opts: { baseUrl: string; wa
     else await p;
   } catch (e) {
     // La commande est payée et les billets existent : un souci d'email ne doit jamais faire échouer ça.
-    console.error('notifyPaid failed', order.id, e);
+    console.error('notifyPaid failed', order.id, redactForLog(e instanceof Error ? e.message : String(e)));
   }
 }
 
@@ -385,7 +393,7 @@ async function notifyRefund(env: Env, order: OrderRow, reason: 'refund' | 'overs
     if (opts.waiter) opts.waiter.waitUntil(p);
     else await p;
   } catch (e) {
-    console.error('notifyRefund failed', order.id, e);
+    console.error('notifyRefund failed', order.id, redactForLog(e instanceof Error ? e.message : String(e)));
   }
 }
 
