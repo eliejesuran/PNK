@@ -183,8 +183,8 @@ export const CGU_NL: CguDoc = {
       title: '18. Persoonsgegevens',
       body: [
         'Verwerkingsverantwoordelijke: {legal_name}, {address}. Contact: {legal_email}.',
-        'Verwerkte gegevens: voor- en achternaam, e-mailadres, eventuele factuurgegevens, bestelgegevens (bedrag, status, referentie van de Betaaldienstverlener, zonder kaartnummer), gegevens van de toegangscontrole (geldigheid en tijdstip van de scan van een Ticket), veiligheidslogboek (IP-adres in gehashte vorm), gekozen taal.',
-        'Doeleinden en rechtsgronden: uitvoering van de overeenkomst (beheer van Tickets, betaling, terugbetaling, toegangscontrole); wettelijke verplichtingen (facturatie, boekhouding, belastingen); gerechtvaardigd belang (veiligheid, fraudepreventie, verbetering van het Ticketingplatform); toestemming voor elke promotionele communicatie, die nooit zonder afzonderlijke instemming wordt verstuurd.',
+        'Verwerkte gegevens: voor- en achternaam, e-mailadres, eventuele factuurgegevens, bestelgegevens (bedrag, status, referentie van de Betaaldienstverlener, zonder kaartnummer), gegevens van de toegangscontrole (geldigheid en tijdstip van de scan van een Ticket), veiligheidslogboek (IP-adres in gehashte vorm), anonieme tellers van paginaweergaven (per dag, per type pagina en per concert, zonder identificatie en zonder IP-adres), gekozen taal.',
+        'Doeleinden en rechtsgronden: uitvoering van de overeenkomst (beheer van Tickets, betaling, terugbetaling, toegangscontrole); wettelijke verplichtingen (facturatie, boekhouding, belastingen); gerechtvaardigd belang (veiligheid, fraudepreventie, verbetering van het Ticketingplatform, anonieme meting van de bezoekersaantallen); toestemming voor elke promotionele communicatie, die nooit zonder afzonderlijke instemming wordt verstuurd.',
         'Ontvangers: het gemachtigde personeel van de Organisator en zijn technische verwerkers (hosting, verzending van e-mails, Betaaldienstverlener), gebonden aan geheimhouding en aan de AVG. Uw gegevens worden niet verkocht of voor commerciële doeleinden doorgegeven.',
         'Bewaartermijn: zolang nodig voor het beheer van uw Bestelling, terugbetalingen en eventuele geschillen. Boekhoudkundige en fiscale gegevens worden bewaard gedurende de wettelijke termijnen. Gegevens die niet langer nodig zijn, worden verwijderd of geanonimiseerd.',
         'Uw rechten: inzage, rectificatie, wissing, beperking, bezwaar en overdraagbaarheid, binnen de grenzen van de Algemene Verordening Gegevensbescherming (AVG). Om die uit te oefenen, schrijf naar {legal_email}; er kan om een bewijs van identiteit worden gevraagd.',
@@ -198,6 +198,7 @@ export const CGU_NL: CguDoc = {
       body: [
         'Het Ticketingplatform gebruikt alleen strikt noodzakelijke cookies: taalvoorkeur, tijdelijke berichten, beveiliging en bescherming tegen robots. Er worden geen advertenties en geen externe hulpmiddelen voor bezoekersstatistieken gebruikt.',
         'De bescherming tegen robots (Cloudflare Turnstile), wanneer die is ingeschakeld, kan een technische cookie plaatsen.',
+        'Anonieme meting van de bezoekersaantallen: een onzichtbare afbeelding die door het Ticketingplatform wordt gehost, telt per dag, per type pagina en per concert de bekeken pagina’s. Deze telling registreert geen IP-adres en geen identificatie en plaatst geen cookie. Ze gebeurt alleen als uw browser het signaal « Niet volgen » (DNT) of Global Privacy Control (GPC) niet verstuurt.',
       ],
     },
     {

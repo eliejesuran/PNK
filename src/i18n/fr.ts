@@ -74,6 +74,7 @@ export const fr = {
   'order.cancelled_text': 'Aucun montant n’a été débité.',
   'order.refunded_title': 'Commande remboursée',
   'order.refunded_text': 'Cette commande a été remboursée : les billets ne sont plus valables.',
+  'order.verify': 'Vérifier mon paiement',
   'order.retry': 'Recommencer',
   'order.print': 'Imprimer les billets',
   'order.invoice': 'Facture',

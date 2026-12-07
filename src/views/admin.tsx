@@ -7,6 +7,7 @@ import type { Flash } from '../lib/flash';
 import { formatTicketCode } from '../lib/ids';
 import { centsToInput, formatMoney, formatRate } from '../lib/money';
 import { formatDateShort, formatDateTime, utcIsoToLocalInput } from '../lib/time';
+import type { AudienceStats, PixelKind } from '../services/audience';
 import type { Dashboard, EventStat, TypeStat } from '../services/stats';
 import type {
   EventRow,
@@ -101,6 +102,9 @@ const SalesChart: FC<{ points: Dashboard['byDay']; a: A }> = ({ points, a }) => 
   );
 };
 
+/** Libellés des pages suivies par le pixel (services/audience.ts). */
+const AUDIENCE_LABEL: Record<PixelKind, string> = { home: 'Accueil', event: 'Concert', cgu: 'Conditions', order: 'Commande' };
+
 export const DashboardView: FC<{
   a: A;
   d: Dashboard;
@@ -113,7 +117,8 @@ export const DashboardView: FC<{
   gaps: string[];
   envGaps: string[];
   lastError: { id: number; provider_error: string; created_at: string } | null;
-}> = ({ a, d, events, types, recent, range, eventId, eventOptions, gaps, envGaps, lastError }) => (
+  audience: AudienceStats;
+}> = ({ a, d, events, types, recent, range, eventId, eventOptions, gaps, envGaps, lastError, audience }) => (
   <Shell a={a} title="Tableau de bord">
     <h1>
       Tableau de <em>bord</em>
@@ -198,6 +203,63 @@ export const DashboardView: FC<{
         <span>Remboursées ({eur(a, d.refundedCents)})</span>
       </div>
     </div>
+
+    <section class="panel" aria-labelledby="audience-title">
+      <h2 id="audience-title">Audience du site</h2>
+      <p class="hint">
+        Pages vues sur la période, pour toute la billetterie (le filtre par concert ne s’applique pas ici). Compteur anonyme : aucun témoin, aucune
+        adresse IP, aucun identifiant. Les visiteurs qui envoient « Ne pas suivre » ou GPC ne sont pas comptés.
+      </p>
+      <div class="kpis">
+        <div class="kpi">
+          <b>{audience.total}</b>
+          <span>Pages vues</span>
+        </div>
+      </div>
+      <div class="cols-2">
+        <table class="tbl compact">
+          <thead>
+            <tr>
+              <th>Page</th>
+              <th class="num">Pages vues</th>
+            </tr>
+          </thead>
+          <tbody>
+            {audience.byKind.map((k) => (
+              <tr>
+                <td>{AUDIENCE_LABEL[k.kind]}</td>
+                <td class="num">{k.views}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <table class="tbl compact">
+          <thead>
+            <tr>
+              <th>Concerts les plus consultés</th>
+              <th class="num">Pages vues</th>
+            </tr>
+          </thead>
+          <tbody>
+            {audience.topEvents.length === 0 ? (
+              <tr>
+                <td colspan={2}>Aucune consultation sur la période.</td>
+              </tr>
+            ) : (
+              audience.topEvents.map((ev) => (
+                <tr>
+                  <td>
+                    <a href={`/admin/events/${ev.id}`}>{ev.title ?? `Concert n° ${ev.id}`}</a>
+                  </td>
+                  <td class="num">{ev.views}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p class="hint">Les pages de commande en attente de paiement ne sont pas comptées : elles se rafraîchissent toutes les 5 secondes.</p>
+    </section>
 
     <section class="panel">
       <h2>Recettes par jour</h2>

@@ -74,6 +74,7 @@ export const nl: Dict = {
   'order.cancelled_text': 'Er is niets afgeschreven.',
   'order.refunded_title': 'Bestelling terugbetaald',
   'order.refunded_text': 'Deze bestelling is terugbetaald: de tickets zijn niet meer geldig.',
+  'order.verify': 'Controleer mijn betaling',
   'order.retry': 'Opnieuw beginnen',
   'order.print': 'Tickets afdrukken',
   'order.invoice': 'Factuur',

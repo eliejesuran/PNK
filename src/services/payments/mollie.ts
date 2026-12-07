@@ -106,7 +106,7 @@ export class MollieProvider implements PaymentProvider {
       p = await this.call<MolliePayment>('POST', '/payments', body, key);
     } catch (e) {
       // Mollie ne peut pas joindre notre webhook (ex. site derrière Cloudflare Access pendant les essais) : on réessaie sans.
-      // Le paiement est alors confirmé par la page de retour de l'acheteur. Autre clé d'idempotence : les paramètres changent.
+      // Le paiement est alors confirmé par la vérification de la page de commande (POST /o/:token/verify, B-07). Autre clé d'idempotence : les paramètres changent.
       if (e instanceof MollieApiError && e.status === 422 && (e.field === 'webhookUrl' || /webhook/i.test(e.message)) && body.webhookUrl) {
         delete body.webhookUrl;
         p = await this.call<MolliePayment>('POST', '/payments', body, `${key}-sans-webhook`);

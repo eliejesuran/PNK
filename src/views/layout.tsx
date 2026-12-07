@@ -8,6 +8,7 @@ import type { Lang, Role, Staff } from '../env';
 import { LANGS } from '../env';
 import { LANG_NAMES, t } from '../i18n';
 import { hasRole } from '../lib/auth';
+import type { Pixel } from '../services/audience';
 
 /** Hono n'ajoute pas le doctype tout seul : sans lui, le navigateur passe en mode quirks. */
 export const DOCTYPE = raw('<!DOCTYPE html>');
@@ -38,6 +39,8 @@ export interface PageProps {
   ogImage?: string;
   /** Bandeau défilant sous l’en-tête (page d’accueil). */
   ticker?: string;
+  /** Pixel de suivi anonyme : type de page (et concert). Voir services/audience.ts. */
+  pixel?: Pixel;
 }
 
 function langHref(url: URL, lang: Lang): string {
@@ -93,7 +96,7 @@ export const Ticker: FC<{ text: string }> = ({ text }) => (
 );
 
 /** Page publique : en-tête (logo, langues, mode nuit), bandeau facultatif, contenu, pied de page. */
-export const Page: FC<PropsWithChildren<PageProps>> = ({ lang, title, description, org, url, noindex, bodyData, scripts, ogImage, ticker, children }) => (
+export const Page: FC<PropsWithChildren<PageProps>> = ({ lang, title, description, org, url, noindex, bodyData, scripts, ogImage, ticker, pixel, children }) => (
   <>
   {DOCTYPE}
   <html lang={lang}>
@@ -135,6 +138,16 @@ export const Page: FC<PropsWithChildren<PageProps>> = ({ lang, title, descriptio
       {(scripts ?? []).map((s) => (
         <script src={s} defer></script>
       ))}
+      {pixel ? (
+        <img
+          src={`/px.gif?p=${pixel.kind}${pixel.ref ? `&e=${pixel.ref}` : ''}`}
+          alt=""
+          width="1"
+          height="1"
+          hidden
+          referrerpolicy="no-referrer"
+        />
+      ) : null}
     </body>
   </html>
   </>

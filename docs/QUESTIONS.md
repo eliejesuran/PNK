@@ -12,6 +12,7 @@ c'est bon. Les 🔴 bloquent la mise en vente réelle, les 🟠 changent le rés
 - **Revente** : un billet peut être revendu, mais jamais à un prix supérieur à son prix d’achat, frais de transaction compris, **sans aucune marge** (article 10 des conditions, FR/EN/NL). Confirmé par le propriétaire.
 - **Pas de note de crédit pour le moment** : la facture d’une commande remboursée reste marquée « REMBOURSÉE ». Les conditions n’en parlent plus.
 - **Paiements sans commande** : un paiement reçu que plus aucune commande ne porte est rattaché à une commande encore ouverte, ou remboursé automatiquement. La décision est dans le journal d’audit.
+- **Mesure d’audience** : pixel de suivi maison et anonyme (compteurs par jour et par type de page ; aucun témoin, aucune adresse IP, aucun identifiant ; « Ne pas suivre » et GPC respectés). Décrit aux articles 18 et 19 des conditions. Pas d’outil tiers (Google Analytics, Meta…) : il exigerait un bandeau de consentement et une nouvelle version des conditions.
 - **Restent ouverts** : politique de confidentialité détaillée (les données sont résumées dans les conditions), validation juridique, relecture de la mention TVA.
 
 ## ✅ Déjà répondu

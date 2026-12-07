@@ -184,8 +184,8 @@ export const CGU_FR: CguDoc = {
       title: '18. Données personnelles',
       body: [
         'Responsable du traitement : {legal_name}, {address}. Contact : {legal_email}.',
-        'Données traitées : nom et prénom, adresse email, données de facturation éventuelles, données de Commande (montant, statut, référence du Prestataire de paiement, sans numéro de carte), données de contrôle d’accès (validité et horodatage du scan d’un Billet), journal de sécurité (adresse IP sous forme hachée), langue choisie.',
-        'Finalités et bases légales : exécution du contrat (gestion des Billets, paiement, remboursement, contrôle d’accès) ; obligations légales (facturation, comptabilité, fiscalité) ; intérêt légitime (sécurité, prévention de la fraude, amélioration de la Billetterie) ; consentement pour toute communication promotionnelle, qui n’est jamais envoyée sans accord distinct.',
+        'Données traitées : nom et prénom, adresse email, données de facturation éventuelles, données de Commande (montant, statut, référence du Prestataire de paiement, sans numéro de carte), données de contrôle d’accès (validité et horodatage du scan d’un Billet), journal de sécurité (adresse IP sous forme hachée), compteurs anonymes de pages consultées (par jour, par type de page et par concert, sans identifiant ni adresse IP), langue choisie.',
+        'Finalités et bases légales : exécution du contrat (gestion des Billets, paiement, remboursement, contrôle d’accès) ; obligations légales (facturation, comptabilité, fiscalité) ; intérêt légitime (sécurité, prévention de la fraude, amélioration de la Billetterie, mesure anonyme de la fréquentation) ; consentement pour toute communication promotionnelle, qui n’est jamais envoyée sans accord distinct.',
         'Destinataires : le personnel habilité de l’Organisateur et ses sous-traitants techniques (hébergement, envoi d’emails, Prestataire de paiement), tenus à la confidentialité et au respect du RGPD. Vos données ne sont ni vendues ni cédées à des fins commerciales.',
         'Durées de conservation : le temps nécessaire à la gestion de votre Commande, des remboursements et des litiges éventuels. Les données comptables et fiscales sont conservées pendant les durées légales. Les données devenues inutiles sont supprimées ou anonymisées.',
         'Vos droits : accès, rectification, effacement, limitation, opposition et portabilité, dans les limites prévues par le Règlement général sur la protection des données (RGPD). Pour les exercer, écrivez à {legal_email} ; un justificatif d’identité peut être demandé.',
@@ -199,6 +199,7 @@ export const CGU_FR: CguDoc = {
       body: [
         'La Billetterie n’utilise que des témoins strictement nécessaires : préférence de langue, messages temporaires, sécurité et protection contre les robots. Elle n’utilise ni publicité ni outil tiers de mesure d’audience.',
         'Le service de protection contre les robots (Cloudflare Turnstile), lorsqu’il est activé, peut déposer un témoin technique.',
+        'Mesure d’audience anonyme : une image invisible hébergée par la Billetterie compte, chaque jour, par type de page et par concert, les pages consultées. Ce comptage n’enregistre aucune adresse IP, aucun identifiant et ne dépose aucun témoin. Il n’a lieu que si votre navigateur n’envoie pas le signal « Ne pas suivre » (DNT) ou Global Privacy Control (GPC).',
       ],
     },
     {

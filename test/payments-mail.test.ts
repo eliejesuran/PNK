@@ -110,7 +110,7 @@ describe('achat avec Stripe (API simulée) via le site', () => {
     return json({}, 404);
   };
 
-  it('redirige vers Stripe, puis la page de retour confirme le paiement même si le webhook tarde', async () => {
+  it('redirige vers Stripe, puis la vérification confirme le paiement même si le webhook tarde', async () => {
     const f = useStripe(stripeOk);
     const s = await seedEvent({ standardQuota: 10 });
     const res = await http(`/e/${s.slug}/checkout`, { form: formBody(s, { lang: 'nl' }) });
@@ -125,7 +125,9 @@ describe('achat avec Stripe (API simulée) via le site', () => {
     expect(expiresAt - Date.parse(o.created_at)).toBeGreaterThanOrEqual(30 * 60_000);
     expect(expiresAt).toBeLessThan(Date.parse(o.expires_at!));
 
-    // retour de l'acheteur : "en cours" tant que Stripe ne confirme pas, payé sinon
+    // retour de l'acheteur : la lecture de la page ne consulte pas Stripe (B-07) ; la vérification en POST confirme le paiement
+    expect(await (await http(`/o/${o.token}`)).text()).not.toContain('Je bent erbij.');
+    expect((await http(`/o/${o.token}/verify`, { method: 'POST' })).status).toBe(303);
     const page = await (await http(`/o/${o.token}`)).text();
     expect(page).toContain('Je bent erbij.');
     const paid = (await e.DB.prepare('SELECT * FROM orders').first<OrderRow>())!;
@@ -156,7 +158,7 @@ describe('achat avec Stripe (API simulée) via le site', () => {
     const s = await seedEvent();
     await http(`/e/${s.slug}/checkout`, { form: formBody(s) });
     const token = (await e.DB.prepare('SELECT token FROM orders').first<{ token: string }>())!.token;
-    await http(`/o/${token}`);
+    await http(`/o/${token}/verify`, { method: 'POST' }); // règle la commande (B-07 : vérification en POST)
     const order = (await e.DB.prepare('SELECT * FROM orders').first<OrderRow>())!;
     const r = await refundOrder(e, order, 'owner@swamp.test');
     expect(r).toMatchObject({ ok: false });
@@ -171,7 +173,7 @@ describe('achat avec Stripe (API simulée) via le site', () => {
     const s = await seedEvent();
     await http(`/e/${s.slug}/checkout`, { form: formBody(s) });
     const token = (await e.DB.prepare('SELECT token FROM orders').first<{ token: string }>())!.token;
-    await http(`/o/${token}`);
+    await http(`/o/${token}/verify`, { method: 'POST' }); // règle la commande (B-07 : vérification en POST)
     const order = (await e.DB.prepare('SELECT * FROM orders').first<OrderRow>())!;
     expect((await refundOrder(e, order, 'owner@swamp.test')).ok).toBe(true);
     expect((await e.DB.prepare('SELECT status FROM orders').first<{ status: string }>())!.status).toBe('refunded');

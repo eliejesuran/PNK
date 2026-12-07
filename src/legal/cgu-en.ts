@@ -183,8 +183,8 @@ export const CGU_EN: CguDoc = {
       title: '18. Personal data',
       body: [
         'Data controller: {legal_name}, {address}. Contact: {legal_email}.',
-        'Data processed: first and last name, email address, any billing details, Order data (amount, status, Payment Provider reference, without card number), entry-control data (validity and time of a Ticket scan), security log (IP address in hashed form), chosen language.',
-        'Purposes and legal bases: performance of the contract (managing Tickets, payment, refunds, entry control); legal obligations (invoicing, accounting, tax); legitimate interest (security, fraud prevention, improving the Ticketing Platform); consent for any promotional communication, which is never sent without a separate agreement.',
+        'Data processed: first and last name, email address, any billing details, Order data (amount, status, Payment Provider reference, without card number), entry-control data (validity and time of a Ticket scan), security log (IP address in hashed form), anonymous page-view counters (per day, per type of page and per concert, with no identifier and no IP address), chosen language.',
+        'Purposes and legal bases: performance of the contract (managing Tickets, payment, refunds, entry control); legal obligations (invoicing, accounting, tax); legitimate interest (security, fraud prevention, improving the Ticketing Platform, anonymous audience measurement); consent for any promotional communication, which is never sent without a separate agreement.',
         'Recipients: the authorised staff of the Organiser and its technical processors (hosting, email delivery, Payment Provider), bound by confidentiality and by the GDPR. Your data is not sold or transferred for commercial purposes.',
         'Retention: for as long as needed to manage your Order, refunds and any dispute. Accounting and tax data are kept for the legal periods. Data no longer needed is deleted or anonymised.',
         'Your rights: access, rectification, erasure, restriction, objection and portability, within the limits set by the General Data Protection Regulation (GDPR). To exercise them, write to {legal_email}; proof of identity may be requested.',
@@ -198,6 +198,7 @@ export const CGU_EN: CguDoc = {
       body: [
         'The Ticketing Platform uses only strictly necessary cookies: language preference, temporary messages, security and protection against robots. It uses no advertising and no third-party analytics tool.',
         'The bot-protection service (Cloudflare Turnstile), when enabled, may set a technical cookie.',
+        'Anonymous audience measurement: an invisible image hosted by the Ticketing Platform counts, each day, per type of page and per concert, the pages viewed. This counting records no IP address and no identifier, and sets no cookie. It takes place only if your browser does not send the “Do Not Track” (DNT) or Global Privacy Control (GPC) signal.',
       ],
     },
     {

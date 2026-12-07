@@ -45,7 +45,7 @@ export const HomeView: FC<Ctx & { events: HomeEvent[]; currency: string }> = ({ 
     ? `!! ${t(lang, 'home.next')} // ${next.event.title} · ${formatDate(next.event.starts_at, lang, tz)} -- ${t(lang, 'home.see')}`
     : `!! ${org.name} // ${t(lang, 'home.tagline')}`;
   return (
-    <Page lang={lang} title={`${org.name} — ${t(lang, 'home.title')}`} description={t(lang, 'home.tagline')} org={org} url={url} ticker={ticker}>
+    <Page lang={lang} title={`${org.name} — ${t(lang, 'home.title')}`} description={t(lang, 'home.tagline')} org={org} url={url} ticker={ticker} pixel={{ kind: 'home', ref: '' }}>
       <section class="hero" aria-labelledby="hero-title">
         <div class="hero-logo">
           <img src={LOGO_SRC} alt="" width="240" height="240" />
@@ -167,6 +167,7 @@ export const EventView: FC<
       description={`${formatDateTime(e.starts_at, lang, tz)} · ${venueLine(e)}`}
       org={org}
       url={url}
+      pixel={{ kind: 'event', ref: String(e.id) }}
       ogImage={e.image_url || undefined}
       scripts={turnstileSiteKey && state === 'open' ? ['https://challenges.cloudflare.com/turnstile/v0/api.js'] : []}
     >
@@ -400,12 +401,18 @@ export const OrderView: FC<
   const paid = order.status === 'paid';
   const title = paid ? t(lang, 'order.paid_title') : order.status === 'pending' ? t(lang, 'order.pending_title') : order.status === 'expired' ? t(lang, 'order.expired_title') : order.status === 'refunded' ? t(lang, 'order.refunded_title') : t(lang, 'order.cancelled_title');
   const text = paid ? t(lang, 'order.paid_text') : order.status === 'pending' ? t(lang, 'order.pending_text') : order.status === 'expired' ? t(lang, 'order.expired_text') : order.status === 'refunded' ? t(lang, 'order.refunded_text') : t(lang, 'order.cancelled_text');
+  // Une commande en attente se rafraîchit toutes les 5 secondes : cette page n'est alors pas comptée (chaque rafraîchissement serait une vue).
+  const polling = order.status === 'pending' && !cancelled;
   const bodyData: Record<string, string> = {};
-  if (order.status === 'pending' && !cancelled) bodyData['data-refresh'] = '4';
+  if (polling) {
+    // Vérification en POST par le script (voir app.js), puis rechargement. Sans JavaScript : le bouton ci-dessous.
+    bodyData['data-verify-url'] = `/o/${order.token}/verify`;
+    bodyData['data-refresh'] = '5';
+  }
   if (autoPrint && paid) bodyData['data-autoprint'] = '1';
   const evUrl = `/e/${encodeURIComponent(e.slug)}`;
   return (
-    <Page lang={lang} title={`${t(lang, 'order.ref', { n: order.id })} — ${org.name}`} org={org} url={url} noindex bodyData={bodyData}>
+    <Page lang={lang} title={`${t(lang, 'order.ref', { n: order.id })} — ${org.name}`} org={org} url={url} noindex bodyData={bodyData} pixel={polling ? undefined : { kind: 'order', ref: '' }}>
       <section class={`status-box${paid ? ' ok' : ''}`}>
         <p class="marker">{t(lang, 'order.ref', { n: order.id })}</p>
         <h1>{title}</h1>
@@ -421,6 +428,13 @@ export const OrderView: FC<
               </button>
             </form>
           </div>
+        ) : null}
+        {polling ? (
+          <form class="actions center" method="post" action={`/o/${order.token}/verify`}>
+            <button class="btn ghost" type="submit">
+              {t(lang, 'order.verify')}
+            </button>
+          </form>
         ) : null}
         {order.status === 'expired' || order.status === 'cancelled' ? (
           <a class="btn" href={evUrl}>

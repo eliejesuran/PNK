@@ -15,7 +15,7 @@ const Row: FC<{ label: string; value: string; missing: string }> = ({ label, val
 );
 
 export const LegalView: FC<Ctx & { doc: ResolvedCgu }> = ({ lang, org, url, doc }) => (
-  <Page lang={lang} title={`${doc.title} — ${org.name}`} description={doc.summary[0]} org={org} url={url}>
+  <Page lang={lang} title={`${doc.title} — ${org.name}`} description={doc.summary[0]} org={org} url={url} pixel={{ kind: 'cgu', ref: '' }}>
     <article class="legal">
       <header class="legal-head">
         <p class="kicker">{t(lang, 'cgu.updated', { date: doc.updatedLabel })}</p>
