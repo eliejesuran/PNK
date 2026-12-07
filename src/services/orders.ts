@@ -406,34 +406,109 @@ export async function resendTicketsEmail(env: Env, order: OrderRow, baseUrl: str
 
 export type RefundResult = { ok: true; warnCheckedIn: number } | { ok: false; error: string };
 
-/** Rembourse une commande payée (via le fournisseur si paiement en ligne) et invalide ses billets. */
-export async function refundOrder(env: Env, order: OrderRow, actor: string, opts: { waiter?: Waiter } = {}): Promise<RefundResult> {
-  if (order.status !== 'paid') return { ok: false, error: 'Seule une commande payée peut être remboursée.' };
-  if (order.total_cents > 0 && order.provider !== 'none' && order.payment_method === 'online') {
-    if (!order.provider_payment_id) return { ok: false, error: 'Référence de paiement introuvable : rembourse depuis le tableau de bord du fournisseur.' };
-    const provider = providerFor(env, order.provider);
-    if (!provider) return { ok: false, error: 'Fournisseur de paiement non configuré.' };
-    try {
-      await provider.refund(order.provider_payment_id, `pnk-refund-${order.id}`);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      // Déjà remboursé chez le fournisseur (clé d'idempotence expirée, ou remboursement fait dans son tableau de bord) :
-      // l'argent est rendu, il ne faut pas laisser la commande « payée » avec des billets valides.
-      if (!/charge_already_refunded/.test(msg)) return { ok: false, error: `Le fournisseur a refusé le remboursement : ${msg}` };
-    }
+/** Un remboursement resté à moitié fait est repris par la tâche planifiée après ce délai (B-06). */
+export const REFUND_LEASE_MINUTES = 5;
+
+/**
+ * Verrou de remboursement : une seule demande à la fois pour une commande (B-06). Renvoie false si un autre remboursement
+ * tient déjà le verrou (moins de REFUND_LEASE_MINUTES minutes).
+ */
+async function claimRefund(db: D1Database, orderId: number, now: Date): Promise<boolean> {
+  const staleBefore = new Date(now.getTime() - REFUND_LEASE_MINUTES * 60_000).toISOString();
+  const r = await db
+    .prepare("UPDATE orders SET refund_started_at = ?2 WHERE id = ?1 AND status = 'paid' AND (refund_started_at IS NULL OR refund_started_at <= ?3)")
+    .bind(orderId, nowIso(now), staleBefore)
+    .run();
+  return r.meta.changes === 1;
+}
+
+/** Rembourse le montant restant chez le prestataire. Idempotent : un second appel ne rembourse rien de plus. */
+async function refundAtProvider(env: Env, order: OrderRow): Promise<void> {
+  const provider = providerFor(env, order.provider);
+  if (!provider || !order.provider_payment_id) throw new Error('fournisseur ou référence de paiement indisponible');
+  try {
+    await provider.refund(order.provider_payment_id, `pnk-refund-${order.id}`);
+  } catch (e) {
+    // Déjà remboursé chez le fournisseur : l'argent est rendu, on finalise quand même la commande.
+    if (!/charge_already_refunded/.test(e instanceof Error ? e.message : String(e))) throw e;
   }
-  const nowStr = nowIso();
+}
+
+/** Étape finale, idempotente : billets invalidés, commande marquée remboursée, journal et email. */
+async function finishRefund(env: Env, orderId: number, actor: string, opts: { waiter?: Waiter }): Promise<RefundResult> {
+  const order = await getOrderById(env.DB, orderId);
   const checked = await env.DB.prepare('SELECT COUNT(*) AS n FROM tickets WHERE order_id = ?1 AND checked_in_at IS NOT NULL')
-    .bind(order.id)
+    .bind(orderId)
     .first<{ n: number }>();
   await env.DB.batch([
-    env.DB.prepare("UPDATE orders SET status = 'refunded', refunded_at = ?2 WHERE id = ?1 AND status = 'paid'").bind(order.id, nowStr),
-    env.DB.prepare("UPDATE tickets SET status = 'void' WHERE order_id = ?1").bind(order.id),
+    env.DB
+      .prepare("UPDATE orders SET status = 'refunded', refunded_at = ?2, refund_started_at = NULL WHERE id = ?1 AND status = 'paid'")
+      .bind(orderId, nowIso()),
+    env.DB.prepare("UPDATE tickets SET status = 'void' WHERE order_id = ?1").bind(orderId),
   ]);
-  await audit(env.DB, actor, 'order.refund', 'order', order.id, { total_cents: order.total_cents });
-  const fresh = (await getOrderById(env.DB, order.id))!;
-  await notifyRefund(env, fresh, 'refund', opts);
+  await audit(env.DB, actor, 'order.refund', 'order', orderId, { total_cents: order?.total_cents ?? null });
+  const fresh = await getOrderById(env.DB, orderId);
+  if (fresh) await notifyRefund(env, fresh, 'refund', opts);
   return { ok: true, warnCheckedIn: checked?.n ?? 0 };
+}
+
+/**
+ * Rembourse une commande payée (via le fournisseur si paiement en ligne) et invalide ses billets.
+ * Ordre : verrou, remboursement chez le prestataire (idempotent), puis finalisation. Si la finalisation est interrompue,
+ * le verrou expire et la tâche planifiée la termine (resumeInterruptedRefunds) : plus de commande « payée » oubliée (B-06).
+ */
+export async function refundOrder(env: Env, order: OrderRow, actor: string, opts: { waiter?: Waiter } = {}): Promise<RefundResult> {
+  if (order.status !== 'paid') return { ok: false, error: 'Seule une commande payée peut être remboursée.' };
+  const viaProvider = order.total_cents > 0 && order.provider !== 'none' && order.payment_method === 'online';
+  if (viaProvider) {
+    if (!order.provider_payment_id) return { ok: false, error: 'Référence de paiement introuvable : rembourse depuis le tableau de bord du fournisseur.' };
+    if (!providerFor(env, order.provider)) return { ok: false, error: 'Fournisseur de paiement non configuré.' };
+  }
+  if (!(await claimRefund(env.DB, order.id, new Date()))) {
+    return { ok: false, error: 'Un remboursement est déjà en cours pour cette commande.' };
+  }
+  if (viaProvider) {
+    try {
+      await refundAtProvider(env, order);
+    } catch (e) {
+      // Le prestataire n'a rien remboursé : on libère le verrou, un nouvel essai est possible tout de suite.
+      await env.DB.prepare('UPDATE orders SET refund_started_at = NULL WHERE id = ?1').bind(order.id).run();
+      return { ok: false, error: `Le fournisseur a refusé le remboursement : ${e instanceof Error ? e.message : String(e)}` };
+    }
+  }
+  try {
+    return await finishRefund(env, order.id, actor, opts);
+  } catch (e) {
+    // Remboursement fait chez le prestataire, commande pas encore finalisée : le verrou reste, la tâche planifiée termine.
+    console.error('finishRefund failed', order.id, redactForLog(e instanceof Error ? e.message : String(e)));
+    return { ok: false, error: 'Le remboursement chez le prestataire est fait, mais la commande n’a pas pu être mise à jour : elle le sera automatiquement.' };
+  }
+}
+
+/**
+ * Reprend les remboursements interrompus : verrou expiré, le remboursement a pu être fait chez le prestataire sans que la
+ * commande soit finalisée (B-06). Renvoie le nombre de commandes finalisées. Un échec reste en place : nouvel essai au passage suivant.
+ */
+export async function resumeInterruptedRefunds(env: Env, now = new Date(), limit = 20): Promise<number> {
+  const staleBefore = new Date(now.getTime() - REFUND_LEASE_MINUTES * 60_000).toISOString();
+  const { results } = await env.DB.prepare(
+    "SELECT * FROM orders WHERE status = 'paid' AND refund_started_at IS NOT NULL AND refund_started_at <= ?1 ORDER BY refund_started_at ASC LIMIT ?2",
+  )
+    .bind(staleBefore, limit)
+    .all<OrderRow>();
+  let done = 0;
+  for (const order of results) {
+    if (!(await claimRefund(env.DB, order.id, now))) continue;
+    try {
+      const viaProvider = order.total_cents > 0 && order.provider !== 'none' && order.payment_method === 'online';
+      if (viaProvider) await refundAtProvider(env, order);
+      await finishRefund(env, order.id, 'system', {});
+      done++;
+    } catch (e) {
+      console.error('resumeInterruptedRefunds failed', order.id, redactForLog(e instanceof Error ? e.message : String(e)));
+    }
+  }
+  return done;
 }
 
 /** Passe en "expired" les réservations dont le délai est dépassé. Renvoie le nombre libéré. */
@@ -445,28 +520,46 @@ export async function expireStaleOrders(db: D1Database, nowStr: string): Promise
   return r.meta.changes;
 }
 
+/** Nombre d'essais de fermeture avant abandon. La tâche planifiée tourne toutes les 10 min : environ 4 h d'essais (B-05). */
+export const MAX_CLOSE_ATTEMPTS = 24;
+
 /**
  * Ferme chez le prestataire les paiements des réservations expirées (Mollie : expiration non réglable, un acheteur pourrait
- * encore payer 1 h après). Réessayé au passage suivant si le prestataire ne répond pas. Renvoie le nombre de paiements fermés.
+ * encore payer 1 h après). File équitable (B-05) : les paiements qui ont le moins échoué passent d'abord, un paiement qui
+ * échoue sans cesse ne bloque plus les autres, et l'abandon après MAX_CLOSE_ATTEMPTS évite les essais sans fin
+ * (un paiement resté ouvert reste couvert par la réconciliation, B-02). Renvoie le nombre de paiements fermés.
  */
 export async function closeExpiredProviderSessions(env: Env, limit = 20): Promise<number> {
   const { results } = await env.DB.prepare(
-    "SELECT id, provider, provider_session_id FROM orders WHERE status = 'expired' AND provider_closed = 0 AND provider_session_id IS NOT NULL AND provider IN ('mollie', 'stripe') LIMIT ?1",
+    `SELECT id, provider, provider_session_id, provider_close_attempts FROM orders
+     WHERE status = 'expired' AND provider_closed = 0 AND provider_session_id IS NOT NULL
+       AND provider IN ('mollie', 'stripe') AND provider_close_attempts < ?2
+     ORDER BY provider_close_attempts ASC, id ASC LIMIT ?1`,
   )
-    .bind(limit)
-    .all<{ id: number; provider: string; provider_session_id: string }>();
+    .bind(limit, MAX_CLOSE_ATTEMPTS)
+    .all<{ id: number; provider: string; provider_session_id: string; provider_close_attempts: number }>();
   let closed = 0;
   for (const o of results) {
     const provider = providerFor(env, o.provider);
-    if (!provider) continue; // prestataire non configuré : on réessaiera
-    try {
-      await provider.expireSession(o.provider_session_id);
-    } catch (e) {
-      console.error('closeExpiredProviderSessions failed', o.id, e instanceof Error ? e.message : e);
+    let failure: string | null = provider ? null : 'prestataire non configuré';
+    if (provider) {
+      try {
+        await provider.expireSession(o.provider_session_id);
+      } catch (e) {
+        failure = e instanceof Error ? e.message : String(e);
+      }
+    }
+    if (failure === null) {
+      await env.DB.prepare('UPDATE orders SET provider_closed = 1 WHERE id = ?1').bind(o.id).run();
+      closed++;
       continue;
     }
-    await env.DB.prepare('UPDATE orders SET provider_closed = 1 WHERE id = ?1').bind(o.id).run();
-    closed++;
+    const attempts = o.provider_close_attempts + 1;
+    await env.DB.prepare('UPDATE orders SET provider_close_attempts = ?2 WHERE id = ?1').bind(o.id, attempts).run();
+    console.error('closeExpiredProviderSessions failed', o.id, attempts, redactForLog(failure));
+    if (attempts >= MAX_CLOSE_ATTEMPTS) {
+      await audit(env.DB, 'system', 'payment.close_abandoned', 'order', o.id, { provider: o.provider, attempts });
+    }
   }
   return closed;
 }

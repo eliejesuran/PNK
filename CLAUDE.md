@@ -36,7 +36,7 @@ npx wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc          # 
 | `src/lib/auth.ts` | JWT Cloudflare Access (RS256), auth dev sur localhost, `resolveStaff`, `envGaps` |
 | `src/lib/security.ts` | CSP, en-têtes, anti-CSRF (Origin / Sec-Fetch-Site), hash d'IP, Turnstile |
 | `src/lib/{ids,money,time,qr,text,flash,form}.ts` | codes billets (préfixe QR `SWAMP:`, `PNK:` accepté), centimes / TVA, fuseaux, QR, CSV sûr, flash |
-| `src/services/orders.ts` | **Cœur** : `createOrder` (réservation atomique), `startCheckout`, `fulfillOrder`, `refundOrder`, `expireStaleOrders`, `closeExpiredProviderSessions`, `rateLimited` |
+| `src/services/orders.ts` | **Cœur** : `createOrder` (réservation atomique), `startCheckout`, `fulfillOrder`, `refundOrder` (verrou) + `resumeInterruptedRefunds`, `expireStaleOrders`, `closeExpiredProviderSessions` (file, `MAX_CLOSE_ATTEMPTS`), `rateLimited` |
 | `src/services/payments/` | `mollie.ts` (défaut), `stripe.ts` (REST + signature), `mock.ts` (dev), `index.ts` (`getProvider`, échoue fermé), `types.ts` (interface, `PaymentRecord`, marque `PAYMENT_APP_TAG` = `swamp`) |
 | `src/services/reconcile.ts` | **Paiements inconnus** (B-02) : paiement payé qu'aucune commande ne porte → rattaché à une commande ouverte (le premier payé gagne) ou remboursé (`pnk-stray-…`), décision tracée au journal (`payment.*`) |
 | `src/services/settings.ts` | réglages (table `settings`), `DEFAULT_ORG_NAME` = The Swamp, `DEFAULT_INVOICE_PREFIX` = SWAMP, `legal_email` |
@@ -48,7 +48,7 @@ npx wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc          # 
 | `src/views/layout.tsx` | gabarits : `Page` (public), `AdminPage`, `Brand`, `NightToggle`, `Ticker`, footer (raison sociale, BCE, liens) |
 | `src/views/public.tsx`, `legal.tsx`, `admin.tsx`, `admin2.tsx`, `errors.tsx` | JSX des pages ; accueil en « fenêtres » (`.win`) |
 | `src/i18n/` | `fr.ts` (référence, définit `Dict`), `en.ts`, `nl.ts`, `index.ts` |
-| `migrations/` | `0001` schéma ; `0002` petit texte ; `0003` n° d'entreprise ; `0004` `provider_closed` ; `0005` `provider_error` ; **`0006` renommage : remplace seulement les valeurs par défaut « PNK » de `org_name` et `invoice_prefix`** |
+| `migrations/` | `0001` schéma ; `0002` petit texte ; `0003` n° d'entreprise ; `0004` `provider_closed` ; `0005` `provider_error` ; `0006` renommage (valeurs par défaut « PNK » seulement) ; **`0007` `provider_close_attempts` (B-05) et `refund_started_at` (B-06)** |
 | `public/assets/swamp.css` | toute la mise en page (public, back-office, scanner, impression) |
 | `public/assets/theme.js` | mode nuit (`data-theme="night"`, `localStorage` `swamp_theme`) ; chargé bloquant dans `<head>` |
 | `public/assets/app.js`, `scan.js` | confirmations, double envoi, quantités, scanner caméra / saisie |
@@ -73,6 +73,8 @@ npx wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc          # 
 13. **Marque des paiements** : chaque paiement créé porte `metadata.app = 'swamp'` (Mollie) ou `metadata[app]` (Stripe). Un paiement payé **sans** cette marque n'est jamais remboursé ni rattaché : le compte peut servir à autre chose. Ne jamais retirer la marque.
 14. **Paiement inconnu** (webhook sans commande) : relu chez le prestataire (`retrievePayment`), puis rattaché à une commande ouverte (le premier payé gagne, l'ancienne session est fermée) ; sinon remboursé avec la clé `pnk-stray-<id>`. Décision tracée (`payment.linked`, `payment.orphan_refunded`, `payment.duplicate_refunded`, `payment.other_provider_refunded`). Relectures limitées à 120 / 5 min : au-delà, 503 et le prestataire réessaie. Un 404 chez Mollie = identifiant inconnu : 200, pas de nouvel essai.
 15. **Paiement créé mais non relié** : `startCheckout` ferme aussitôt la session chez le prestataire (`expireSession`) si la commande ne peut pas être liée.
+16. **Remboursement** : verrou `refund_started_at` (5 min) ; ordre : verrou, remboursement chez le prestataire (idempotent, clé `pnk-refund-<id>`), finalisation (billets `void`, commande `refunded`, email). Une finalisation interrompue est reprise par la tâche planifiée (`resumeInterruptedRefunds`). Un refus du prestataire lève le verrou.
+17. **Fermeture des paiements expirés** : file triée par `provider_close_attempts` puis id ; après `MAX_CLOSE_ATTEMPTS` (24) la commande n'est plus retentée (trace `payment.close_abandoned`). Un prestataire non configuré compte comme un essai. Un 404 Stripe ou Mollie = rien à fermer.
 
 ## 4. Pièges connus
 - **Formulaires illisibles** : `c.req.parseBody()` lève `TypeError` sur un multipart cassé. Le middleware de `src/index.tsx` répond 400 avant les routes. Hono **met en cache** le résultat : relire `parseBody()` ne relit pas le flux.
@@ -105,8 +107,8 @@ Sévérités : **Critique** (perte d'argent ou de données, panne) · **Importan
 | B-02 | Important | `src/services/orders.ts` (`startCheckout`), `src/routes/webhooks.ts` | Un paiement payé que plus aucune commande ne portait était acquitté (« ok ») sans rien faire : l'argent restait sans billet. Le lien pouvait aussi manquer après la création chez le prestataire. | **Corrigé** : rapprochement dans `services/reconcile.ts` (rattachement ou remboursement, invariants 13–15) ; fermeture du paiement créé quand le lien échoue. Tests : `mollie.test.ts` (B-02), `stripe-webhook.test.ts` |
 | B-03 | Important | `src/lib/security.ts` (`ipHash`) | Sans `HASH_SECRET` en production, le sel de repli public rendait les empreintes d'IP réversibles. `envGaps` le signalait, rien ne bloquait. | **Corrigé** : `ipHash` lève `MissingSecretError` hors développement et l'achat est refusé (503, cause journalisée). Tests : `hardening.test.ts` |
 | B-04 | Important | `src/services/mail.ts`, `src/index.tsx`, `src/routes/public.tsx`, `src/services/orders.ts` | Les journaux contenaient des adresses email (pilote d'envoi, erreurs d'envoi) et, dans l'erreur globale, des jetons de commande (`/o/<jeton>`). | **Corrigé** : `redactForLog` partout où un message peut contenir ces données. Tests : `hardening.test.ts` |
-| B-05 | Mineur | `src/services/orders.ts:444` (`closeExpiredProviderSessions`) | `LIMIT 20` sans tri ni compteur d'échecs : 20 paiements qui ne se ferment jamais bloquent la file. Retry à chaque passage (bruit, coût). | Ouvert — compteur de tentatives ou abandon sur erreur 4xx |
-| B-06 | Mineur | `src/services/orders.ts:409` (`refundOrder`) | Remboursement chez le prestataire **avant** la mise à jour de la base. Un échec entre les deux laisse la commande « payée » ; la relecture du montant restant (`mollie.ts` `refund`) rend le second essai sûr, mais rien ne le relance. | Ouvert — réconciliation |
+| B-05 | Mineur | `src/services/orders.ts` (`closeExpiredProviderSessions`), `src/services/payments/stripe.ts` | `LIMIT 20` sans tri : les paiements qui échouent sans cesse occupaient toute la tranche et bloquaient les autres. Un prestataire non configuré n'était jamais compté. Une session Stripe introuvable (404) était retentée sans fin. | **Corrigé** : file triée par nombre d'essais, abandon après `MAX_CLOSE_ATTEMPTS` (24) avec trace `payment.close_abandoned`, 404 Stripe tenu pour fermé (migration `0007`). Tests : `mollie.test.ts` (B-05) |
+| B-06 | Mineur | `src/services/orders.ts` (`refundOrder`) | Le remboursement chez le prestataire était fait **avant** la mise à jour de la base. Un échec entre les deux laissait la commande « payée » avec des billets valides, sans que rien ne la reprenne. | **Corrigé** : verrou de remboursement (`refund_started_at`, 5 min), finalisation idempotente, reprise par la tâche planifiée (`resumeInterruptedRefunds`), levée du verrou si le prestataire refuse. Tests : `mollie.test.ts` (B-06) |
 | B-07 | Mineur | `src/routes/public.tsx:180-196` | `GET /o/:token` modifie l'état (appel au prestataire + `fulfillOrder`). Un préchargement de navigateur peut le déclencher. | Ouvert — déplacer dans un POST ou un cron |
 | B-08 | Mineur | `src/routes/admin.tsx:225-232`, `:339` | Deux concerts créés avec le même titre au même moment : contrainte `UNIQUE(slug)` → 500 au lieu d'un message. | Ouvert — rattraper l'erreur d'INSERT |
 | B-09 | Mineur | `public/assets/scan.js:127, 152-156` | Les statistiques sont relues toutes les 15 s même onglet caché ; la caméra n'est pas libérée à `pagehide`. | Ouvert |
@@ -123,8 +125,8 @@ Trouvés par le fuzz et les tests de rafale : **un seul 500 réel** (B-01). B-02
 - Nom The Swamp partout (site, back-office, emails, factures, QR, docs). Migration 0006.
 - Mise en page calquée sur le site de l'organisation : en-tête, bandeau défilant, fenêtres à ombre décalée, boutons, mode nuit (front et back), footer légal (raison sociale, BCE).
 - Conditions générales `/cgu` en FR / EN / NL, remplies depuis les réglages ; `legal_email` réglable.
-- `npm run check` vert : tsc, 232 tests vitest, 5 essais scanner.
-- B-02 (paiements inconnus), B-03 (HASH_SECRET en prod), B-04 (journaux) corrigés, avec tests.
+- `npm run check` vert : tsc, 242 tests vitest, 5 essais scanner.
+- B-02 (paiements inconnus), B-03 (HASH_SECRET en prod), B-04 (journaux), B-05 (file de fermeture), B-06 (remboursements interrompus) corrigés, avec tests.
 - CGU : revente plafonnée au prix d'achat + frais de transaction, sans aucune marge (règle confirmée par le propriétaire ; texte à faire relire par un avocat) ; pas de note de crédit (décision du propriétaire).
 - Charge locale (`scripts/stress.mjs`, wrangler dev, D1 locale) : 21 173 requêtes en 45 s à 50 connexions, 0 erreur 5xx, p95 185 ms. Ce n'est pas une mesure de production.
 - Impression : 1, 2, 3, 4 billets → 1, 1, 2, 2 pages.
@@ -137,9 +139,10 @@ Trouvés par le fuzz et les tests de rafale : **un seul 500 réel** (B-01). B-02
 - Réglages de production : nom affiché, préfixe SWAMP, contact juridique, n° BCE, TVA.
 - Démo gh-pages : régénérer après relecture (`npm run db:reset:local` puis le script) ; ne pas pousser sans accord.
 
-**Prochaines étapes (dev)** : B-05 (file d'expiration bloquable), B-06 (ordre remboursement / base), B-07 (`GET /o/:token` modifie l'état). B-10 attend une décision du propriétaire (NIP vendus en caisse « espèces »).
+**Prochaines étapes (dev)** : B-07 (`GET /o/:token` modifie l'état), B-08 (course sur le titre des concerts), B-09 (scanner). B-10 attend une décision du propriétaire (NIP vendus en caisse « espèces »).
 
 ## 7. Historique court
 - 2026-12-04 : premier achat Mollie (mode test), scanner testé sur téléphone, correction « tous les paiements échouent » (`fetch` non lié).
 - 2026-12-07 : renommage The Swamp ; nouvelle mise en page ; conditions intégrées ; mode nuit ; migration 0006 ; fuzz et tests de rafale ; script de charge ; revue de code (§5).
 - 2026-12-07 (suite) : B-02 à B-04 corrigés avec tests ; revente plafonnée et pas de note de crédit dans les CGU.
+- 2026-12-07 (suite) : B-05 et B-06 corrigés avec tests (migration 0007).

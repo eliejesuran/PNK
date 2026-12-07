@@ -337,7 +337,7 @@ describe('tâches planifiées (cron)', () => {
     await e.DB.prepare("INSERT INTO email_outbox (to_email, subject, html, text, created_at) VALUES ('a@b.co', 's', '<p>x</p>', 'x', '2000-01-01T00:00:00.000Z')").run();
     env.MAIL_DRIVER = 'log';
     const r = await runScheduled(e);
-    expect(r).toEqual({ expired: 1, mailed: 1, closed: 0 });
+    expect(r).toEqual({ expired: 1, mailed: 1, closed: 0, refunds: 0 });
     expect((await e.DB.prepare('SELECT status FROM orders').first<{ status: string }>())!.status).toBe('expired');
     expect(await count("SELECT COUNT(*) AS n FROM rate_limits WHERE key = 'old'")).toBe(0);
   });
