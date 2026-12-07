@@ -11,9 +11,12 @@
 //  * un remboursement exige le montant : on rembourse le montant restant du paiement.
 
 import {
+  PAYMENT_APP_TAG,
   PaymentError,
+  readPaymentMetadata,
   type CreateCheckoutArgs,
   type PaymentProvider,
+  type PaymentRecord,
   type SessionState,
 } from './types';
 
@@ -31,6 +34,7 @@ interface MolliePayment {
   status: string;
   amount: MollieAmount;
   amountRemaining?: MollieAmount;
+  metadata?: unknown;
   _links?: { checkout?: { href?: string } };
 }
 
@@ -92,7 +96,8 @@ export class MollieProvider implements PaymentProvider {
       redirectUrl: back,
       cancelUrl: `${back}?cancelled=1`,
       locale: LOCALES[a.lang],
-      metadata: { order_id: a.orderId },
+      // order_id : à quelle commande le paiement est destiné ; app : marque de la billetterie (rapprochement, B-02).
+      metadata: { order_id: a.orderId, app: PAYMENT_APP_TAG },
     };
     if (publicHttps(a.baseUrl)) body.webhookUrl = `${a.baseUrl}/webhooks/mollie`;
     const key = `pnk-checkout-${a.orderId}`;
@@ -122,13 +127,18 @@ export class MollieProvider implements PaymentProvider {
     };
   }
 
+  async retrievePayment(sessionId: string): Promise<PaymentRecord> {
+    const p = await this.call<MolliePayment>('GET', `/payments/${encodeURIComponent(sessionId)}`);
+    return { sessionId: p.id, paymentId: p.id, paid: p.status === 'paid', ...readPaymentMetadata(p.metadata) };
+  }
+
   async refund(paymentId: string, idempotencyKey: string): Promise<void> {
     const p = await this.call<MolliePayment>('GET', `/payments/${encodeURIComponent(paymentId)}`);
     const remaining = p.amountRemaining ?? p.amount;
     if (Number(remaining.value) <= 0) return; // déjà intégralement remboursé
     if (p.status !== 'paid') throw new PaymentError(`Mollie : le paiement n’est pas payé (statut « ${p.status} »), remboursement impossible`);
     try {
-      await this.call('POST', `/payments/${encodeURIComponent(paymentId)}/refunds`, { amount: remaining, description: 'Remboursement PNK' }, idempotencyKey);
+      await this.call('POST', `/payments/${encodeURIComponent(paymentId)}/refunds`, { amount: remaining, description: 'Remboursement The Swamp' }, idempotencyKey);
     } catch (e) {
       // 409 : la même demande vient d'être envoyée juste avant ; rien d'autre à faire.
       if (e instanceof MollieApiError && e.status === 409) return;

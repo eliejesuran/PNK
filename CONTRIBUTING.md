@@ -1,6 +1,6 @@
-# Contribuer à PNK
+# Contribuer à The Swamp
 
-Bienvenue. PNK est un logiciel libre (AGPL-3.0-or-later) : en contribuant, tu acceptes que ta contribution soit publiée sous cette licence.
+Bienvenue. The Swamp est un logiciel libre (AGPL-3.0-or-later) : en contribuant, tu acceptes que ta contribution soit publiée sous cette licence.
 
 1. `npm install`, `cp .dev.vars.example .dev.vars`, `npm run db:reset:local`, `npm run dev`.
 2. Crée une branche, fais ton changement **avec des tests** (`test/`), puis `npm run check` (typecheck + tests) doit être vert.

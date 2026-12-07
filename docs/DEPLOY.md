@@ -1,4 +1,4 @@
-# Déployer PNK sur Cloudflare
+# Déployer The Swamp sur Cloudflare
 
 Durée : ~1 h la première fois. Rien n'est facturé hors du forfait Workers (recommandé : **Workers Payant**, ≈ 5 $/mois — la page « billets » fait du
 calcul de QR, le plan gratuit limite le CPU à 10 ms par requête) et des frais de transaction du prestataire de paiement.
@@ -27,7 +27,7 @@ Tout reste modifiable ensuite dans *Réglages*.
 | Variable | Valeur |
 |---|---|
 | `BASE_URL` | `https://billets.tondomaine.be` (sans slash final) |
-| `MAIL_FROM` | `PNK <billets@tondomaine.be>` |
+| `MAIL_FROM` | `The Swamp <billets@tondomaine.be>` |
 | `MAIL_DRIVER` | `cloudflare` (défaut) ou `resend` |
 | `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD` | voir §4 |
 | `PAYMENT_PROVIDER` | `mollie` (défaut) ou `stripe` (ne jamais mettre `mock` en prod : il est refusé) |
@@ -36,7 +36,7 @@ Domaine personnalisé : ajoute dans `wrangler.jsonc` : `"routes": [{ "pattern": 
 
 ## 3. Secrets
 ```bash
-npx wrangler secret put HASH_SECRET -c wrangler.local.jsonc            # openssl rand -hex 32
+npx wrangler secret put HASH_SECRET -c wrangler.local.jsonc            # openssl rand -hex 32 — OBLIGATOIRE : sans lui, aucun achat n'est accepté en production
 npx wrangler secret put BOOTSTRAP_OWNERS -c wrangler.local.jsonc       # emails (séparés par des virgules) des 1ers PROPRIÉTAIRES, ex. toi@exemple.be
                                                # (en secret et non dans wrangler.jsonc : le dépôt est public)
 npx wrangler secret put MOLLIE_API_KEY -c wrangler.local.jsonc         # test_… pour essayer, puis live_… pour de vrais paiements (voir §5)
@@ -77,7 +77,7 @@ Mise en place :
 > remise à zéro côté commandes (après sauvegarde).
 
 Une seule adresse, entièrement privée (variante) : ne pas créer `wrangler.public.local.jsonc`, laisser `SITE_ROLE` vide et protéger `pnk` en *All traffic*.
-Limite : les notifications de paiement sont alors bloquées par Access ; PNK recrée le paiement sans adresse de notification si Mollie la refuse et
+Limite : les notifications de paiement sont alors bloquées par Access ; The Swamp recrée le paiement sans adresse de notification si Mollie la refuse et
 confirme au retour de l'acheteur.
 
 Avec un nom de domaine, un seul Worker suffit : `SITE_ROLE` vide, application Access limitée à `/admin*`, `/scan*`, `/api/*` (§4).
@@ -89,7 +89,7 @@ Sans ça, `/admin`, `/scan` et `/api/*` répondent **503** (le Worker refuse par
 3. Politique *Allow* : les emails de l'équipe (ou ton domaine mail). Méthode de connexion : code à usage unique par email (ou Google).
 4. Durée de session : **≥ 24 h** (sinon le scanner est déconnecté en pleine soirée → « ERREUR » à l'écran).
 5. Récupère l'**Application Audience (AUD) tag** → `ACCESS_AUD`, et ton domaine d'équipe (`xxxx.cloudflareaccess.com`) → `ACCESS_TEAM_DOMAIN`.
-6. Rôles *dans* PNK : page **Équipe** (propriétaire / gestionnaire / contrôle). Access dit **qui** tu es, PNK dit **ce que tu peux faire**.
+6. Rôles *dans* The Swamp : page **Équipe** (propriétaire / gestionnaire / contrôle). Access dit **qui** tu es, The Swamp dit **ce que tu peux faire**.
 
 ## 5. Paiement : Mollie (par défaut)
 Mollie est une société néerlandaise (UE). Le client paie sur une page Mollie : Bancontact, cartes, Apple Pay, Google Pay, Wero, iDEAL selon ce que tu actives.
@@ -98,12 +98,12 @@ Mollie est une société néerlandaise (UE). Le client paie sur une page Mollie 
 2. **Clé de test** : Tableau de bord → *Développeurs* → *Clés API* → la clé `test_…` du profil du site. La poser en secret :
    `npx wrangler secret put MOLLIE_API_KEY -c wrangler.local.jsonc` (colle la clé quand il la demande, jamais dans un chat).
 3. **Moyens de paiement** : *Paramètres* → *Moyens de paiement* : active Bancontact, cartes, Apple Pay, Google Pay (et Wero / iDEAL). Aucun changement de code.
-4. **Notifications** : rien à configurer. PNK envoie l'adresse `/webhooks/mollie` avec chaque paiement. Mollie ne signe pas ses notifications : PNK relit
+4. **Notifications** : rien à configurer. The Swamp envoie l'adresse `/webhooks/mollie` avec chaque paiement. Mollie ne signe pas ses notifications : The Swamp relit
    donc toujours le paiement chez Mollie avec ta clé avant d'agir (une fausse requête ne valide rien).
 5. **Essais** : en mode test, Mollie affiche une page où tu choisis le résultat (payé, annulé, échoué, expiré). Cartes de test : Visa `4543 4740 0224 9996`,
-   Mastercard `2223 0000 1047 9399`, date future et code au hasard. Sans clé `test_`, le tableau de bord PNK affiche « Paiements Mollie en mode TEST ».
+   Mastercard `2223 0000 1047 9399`, date future et code au hasard. Sans clé `test_`, le tableau de bord The Swamp affiche « Paiements Mollie en mode TEST ».
 6. **Vrais paiements** : une fois le compte activé par Mollie, remplace par la clé `live_…` (même commande), puis fais un vrai achat de 1 € et rembourse-le.
-Les paiements qui expirent côté PNK (réservation de 32 min) sont fermés automatiquement chez Mollie par la tâche planifiée.
+Les paiements qui expirent côté The Swamp (réservation de 32 min) sont fermés automatiquement chez Mollie par la tâche planifiée.
 
 *Alternative Stripe* : `PAYMENT_PROVIDER=stripe`, secrets `STRIPE_SECRET_KEY` et `STRIPE_WEBHOOK_SECRET`, webhook `https://…/webhooks/stripe` avec les évènements
 `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`.
@@ -158,3 +158,20 @@ Recette à faire **en mode test Mollie**, avec toi (je ne peux pas la faire seul
 - **Journaux** : `npx wrangler tail -c wrangler.public.local.jsonc` (ou `-c wrangler.local.jsonc`). Emails en échec : `SELECT * FROM email_outbox WHERE status != 'sent'` (via `wrangler d1 execute`).
 - **Mises à jour** : `git pull && npm install && npm run db:migrate:remote && npm run deploy`.
 - Ne modifie jamais une migration déjà appliquée : ajoute `migrations/000N_….sql`.
+
+## Après le renommage en The Swamp
+
+- **Migration 0006** (`migrations/0006_nom_the_swamp.sql`) : elle remplace seulement les valeurs par défaut « PNK » du *nom affiché* et du *préfixe des factures*. Elle part avec `npm run db:migrate:remote` (ou `wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc`).
+- **Réglages** (back-office) : vérifie le *Nom affiché* (`The Swamp`) et le *Préfixe des factures* (`SWAMP`). Le premier numéro de facture réel sera `SWAMP-2026-00001` si aucune facture n’a encore été émise.
+- **Contact juridique** : renseigne *Email pour les demandes légales* (vide = email de contact). Il apparaît dans les conditions et dans le pied de page.
+- **Billets** : le QR code commence désormais par `SWAMP:`. Les billets de test émis avec `PNK:` restent acceptés au scanner.
+- **Ressources Cloudflare inchangées** : Workers `pnk` et `billets`, base D1 `pnk`. Les renommer demande de recréer les ressources ; ce n’est pas nécessaire pour le nom affiché.
+
+## Paiements sans commande : rapprochement automatique
+
+Si un paiement arrive chez le prestataire pour une commande que la billetterie ne reconnaît pas (lien jamais enregistré, second paiement, commande déjà réglée…), la notification est relue chez le prestataire :
+- le paiement porte la marque de la billetterie et désigne une commande encore ouverte : il la règle (le premier payé gagne, l'ancienne session est fermée) ;
+- sinon il est **remboursé automatiquement**.
+
+Chaque décision est dans le journal d'audit (back-office → Journal, actions `payment.*`). Les paiements sans la marque de la billetterie ne sont jamais touchés.
+

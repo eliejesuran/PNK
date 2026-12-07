@@ -35,9 +35,9 @@ export const AdminDenied: FC<{ code: number; message: string }> = ({ code, messa
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <meta name="robots" content="noindex" />
-      <title>Accès refusé · PNK</title>
+      <title>Accès refusé · The Swamp</title>
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-      <link rel="stylesheet" href="/assets/pnk.css" />
+      <link rel="stylesheet" href="/assets/swamp.css" />
     </head>
     <body>
       <main class="wrap">

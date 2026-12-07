@@ -76,9 +76,20 @@ export function esc(input: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-/** "PNK <billets@x.org>" -> { name, email } ; "billets@x.org" -> { email }. */
+/** "The Swamp <billets@x.org>" -> { name, email } ; "billets@x.org" -> { email }. */
 export function parseMailbox(input: string): { name?: string; email: string } {
   const m = /^\s*"?([^"<]*?)"?\s*<([^<>]+)>\s*$/.exec(input);
   if (m) return m[1]!.trim() ? { name: m[1]!.trim(), email: m[2]!.trim() } : { email: m[2]!.trim() };
   return { email: input.trim() };
+}
+
+const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const ORDER_TOKEN_IN_PATH = /\/o\/[A-Za-z0-9_-]{32}(?=[/?#\s]|$)/g;
+
+/**
+ * Texte prêt à être journalisé : les adresses email et les jetons de commande (qui donnent accès à une commande)
+ * sont remplacés. À utiliser dès qu'un message d'erreur ou un chemin d'URL peut contenir des données personnelles.
+ */
+export function redactForLog(text: string): string {
+  return String(text).replace(ORDER_TOKEN_IN_PATH, '/o/[jeton]').replace(EMAIL_IN_TEXT, '[email]');
 }

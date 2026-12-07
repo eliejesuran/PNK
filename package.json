@@ -1,8 +1,8 @@
 {
-  "name": "pnk",
+  "name": "the-swamp",
   "version": "0.1.0",
   "private": true,
-  "description": "PNK — billetterie punk, open source, sur Cloudflare Workers + D1",
+  "description": "The Swamp — billetterie punk, open source, sur Cloudflare Workers + D1",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
@@ -28,9 +28,7 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.8.5",
     "@cloudflare/workers-types": "^5.20261119.1",
-    "@fontsource/anton": "^5.3.0",
     "@fontsource/courier-prime": "^5.3.0",
-    "@fontsource/permanent-marker": "^5.3.0",
     "jsqr": "^1.4.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12",

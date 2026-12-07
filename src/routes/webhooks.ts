@@ -1,15 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Webhooks de paiement (Stripe, Mollie) : confirment les paiements (source de vérité), idempotents.
+// Un paiement qu'aucune commande ne porte est relu chez le prestataire puis rapproché ou remboursé (B-02, services/reconcile.ts).
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../env';
 import { baseUrlOf } from '../lib/security';
-import { cancelOrder, fulfillOrder, getOrderById } from '../services/orders';
-import { providerFor } from '../services/payments';
+import { cancelOrder, fulfillOrder, getOrderById, rateLimited } from '../services/orders';
+import { reconcileStrayPayment, STRAY_LOOKUPS_PER_WINDOW, STRAY_WINDOW_SEC } from '../services/reconcile';
+import { PaymentError, providerFor, type PaymentProvider, type PaymentRecord } from '../services/payments';
 import type { OrderRow } from '../services/types';
 import { verifyStripeSignature, type StripeEvent } from '../services/payments/stripe';
 
 export const webhookRoutes = new Hono<AppEnv>();
+
+/**
+ * Paiement qu'aucune commande ne porte : relu chez le prestataire (on ne fait jamais confiance au contenu de la notification),
+ * puis rapproché d'une commande ouverte ou remboursé. 'busy' = trop de relectures en ce moment : le prestataire réessaiera.
+ */
+async function reconcileUnknown(c: Context<AppEnv>, provider: PaymentProvider, sessionId: string): Promise<'done' | 'busy'> {
+  if (await rateLimited(c.env.DB, `webhook:stray:${provider.name}`, STRAY_LOOKUPS_PER_WINDOW, STRAY_WINDOW_SEC)) return 'busy';
+  let rec: PaymentRecord;
+  try {
+    rec = await provider.retrievePayment(sessionId);
+  } catch (e) {
+    // Identifiant inconnu de ce compte : rien à faire, et inutile que le prestataire réessaie.
+    if (e instanceof PaymentError && e.status === 404) return 'done';
+    throw e; // panne du prestataire : 500, il réessaiera
+  }
+  await reconcileStrayPayment(c.env, provider, rec, { baseUrl: baseUrlOf(c.env, c.req.raw), waiter: c.executionCtx });
+  return 'done';
+}
 
 webhookRoutes.post('/webhooks/stripe', async (c) => {
   const secret = c.env.STRIPE_WEBHOOK_SECRET;
@@ -34,6 +54,7 @@ webhookRoutes.post('/webhooks/stripe', async (c) => {
   const obj = evt.data?.object ?? {};
   const orderId = Number.parseInt(String(obj.client_reference_id ?? (obj.metadata as Record<string, string> | undefined)?.order_id ?? ''), 10);
   const baseUrl = baseUrlOf(c.env, c.req.raw);
+  const paidEvent = evt.type === 'checkout.session.completed' || evt.type === 'checkout.session.async_payment_succeeded';
 
   if (Number.isInteger(orderId)) {
     const order = await getOrderById(db, orderId);
@@ -56,6 +77,12 @@ webhookRoutes.post('/webhooks/stripe', async (c) => {
         default:
           break;
       }
+    } else if (paidEvent && typeof obj.id === 'string') {
+      // Paiement reçu pour une session qu'aucune commande ne porte (B-02) : relu chez Stripe, rapproché ou remboursé.
+      const provider = providerFor(c.env, 'stripe');
+      if (provider && (await reconcileUnknown(c, provider, obj.id)) === 'busy') {
+        return c.text('trop de rapprochements en cours, réessaie plus tard', 503);
+      }
     } else {
       console.warn('stripe webhook: commande inconnue ou session différente', evt.id, orderId);
     }
@@ -68,7 +95,8 @@ webhookRoutes.post('/webhooks/stripe', async (c) => {
 // ---------- Mollie ----------
 // Mollie envoie « id=tr_xxx » (formulaire) et RIEN d'autre, sans signature. C'est sûr par construction : on relit le paiement chez
 // Mollie avec notre clé et on n'agit que sur une commande qui porte cet identifiant. Une fausse requête ne peut valider aucune commande.
-// Réponse : toujours 200 (Mollie le recommande, même pour un identifiant inconnu) ; une erreur d'API chez Mollie renvoie 500 pour qu'il réessaie.
+// Réponse : 200 (Mollie le recommande, même pour un identifiant inconnu) ; une erreur d'API chez Mollie renvoie 500 pour qu'il réessaie.
+// Paiement inconnu de nos commandes : relu et rapproché d'une commande ouverte, ou remboursé s'il porte notre marque (B-02).
 webhookRoutes.post('/webhooks/mollie', async (c) => {
   const provider = providerFor(c.env, 'mollie');
   if (!provider) return c.text('mollie non configuré', 503);
@@ -77,7 +105,10 @@ webhookRoutes.post('/webhooks/mollie', async (c) => {
   if (!/^tr_[A-Za-z0-9]{1,40}$/.test(id)) return c.text('ok');
 
   const order = await c.env.DB.prepare("SELECT * FROM orders WHERE provider = 'mollie' AND provider_session_id = ?1").bind(id).first<OrderRow>();
-  if (!order) return c.text('ok');
+  if (!order) {
+    if ((await reconcileUnknown(c, provider, id)) === 'busy') return c.text('trop de rapprochements en cours, réessaie plus tard', 503);
+    return c.text('ok');
+  }
 
   const st = await provider.retrieveSession(id);
   if (st.paid) {

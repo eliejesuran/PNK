@@ -5,56 +5,50 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Visite de PNK</title>
+<title>Visite de The Swamp</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
-/* Page de sommaire d'un fanzine photocopié : noir, papier, rouge. Le parcours d'un acheteur est une vraie séquence (numérotée) ;
-   le back-office est une grille de rubriques. Aucune dépendance externe. */
+/* Page de sommaire de la visite : même esthétique que l’application (fenêtres, ombres pleines, bleu et rouge-orangé). */
 :root {
-  --ink: #0b0b0b; --ink-2: #1a1a1a; --paper: #f1ebdd; --paper-2: #e3dac6; --red: #d7000f; --grey: #b9b3a4;
-  --display: 'Anton', Impact, 'Arial Narrow', sans-serif;
+  --ink: #050505; --paper: #ffffff; --blue: #1c63ff; --hot: #ff4b1f; --soft: #f1f1f1; --mute: #555555;
+  --display: 'Arial Black', 'Arial Bold', Impact, Arial, sans-serif;
+  --sans: Arial, Helvetica, 'Helvetica Neue', sans-serif;
   --mono: 'Courier Prime', 'Courier New', monospace;
-  --marker: 'Permanent Marker', 'Marker Felt', cursive;
 }
-@font-face { font-family: 'Anton'; src: url('assets/fonts/anton-latin-400-normal.woff2') format('woff2'); font-display: swap; }
 @font-face { font-family: 'Courier Prime'; font-weight: 400; src: url('assets/fonts/courier-prime-latin-400-normal.woff2') format('woff2'); font-display: swap; }
 @font-face { font-family: 'Courier Prime'; font-weight: 700; src: url('assets/fonts/courier-prime-latin-700-normal.woff2') format('woff2'); font-display: swap; }
-@font-face { font-family: 'Permanent Marker'; src: url('assets/fonts/permanent-marker-latin-400-normal.woff2') format('woff2'); font-display: swap; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--ink); color: var(--paper); font: 17px/1.5 var(--mono); padding: 0 max(16px, env(safe-area-inset-right, 0px)) 3rem max(16px, env(safe-area-inset-left, 0px)); }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); padding: 0 max(16px, env(safe-area-inset-right, 0px)) 3rem max(16px, env(safe-area-inset-left, 0px)); }
 .page { max-width: 1060px; margin: 0 auto; }
 a { color: inherit; }
-:focus-visible { outline: 4px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 7px var(--red); }
-.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 1rem 0; border-bottom: 4px solid var(--red); }
-.logo { display: inline-flex; gap: 3px; font-family: var(--display); font-size: 2.1rem; line-height: 1; }
-.logo span { padding: 0.12em 0.22em 0.04em; border: 2px solid var(--ink); }
-.logo span:nth-child(1) { background: var(--red); color: #fff; transform: rotate(-4deg); }
-.logo span:nth-child(2) { background: var(--paper); color: var(--ink); transform: rotate(3deg) translateY(2px); font-family: var(--mono); font-weight: 700; }
-.logo span:nth-child(3) { background: #fff; color: var(--red); transform: rotate(-2deg); }
-.tag { font-family: var(--marker); color: var(--red); font-size: 1.3rem; transform: rotate(-2deg); }
-h1, h2 { font-family: var(--display); font-weight: 400; text-transform: uppercase; line-height: 0.95; letter-spacing: 0.01em; margin: 0; text-wrap: balance; }
-h1 { font-size: clamp(2.8rem, 10vw, 6rem); margin-top: 2rem; }
-h1 em { font-style: normal; color: var(--red); }
-h2 { font-size: clamp(1.8rem, 5vw, 2.6rem); margin-bottom: 1.2rem; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 1rem 0; border-bottom: 2px solid var(--ink); }
+.brand { display: inline-flex; align-items: center; gap: 0.7rem; text-decoration: none; font-family: var(--display); text-transform: uppercase; line-height: 1; }
+.brand img { display: block; width: 52px; height: 52px; border: 2px solid var(--ink); background: #000; box-shadow: 4px 4px 0 var(--blue); }
+.tag { font-size: 0.72rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); }
+h1, h2 { font-family: var(--display); font-weight: 900; text-transform: uppercase; line-height: 1; letter-spacing: 0; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(2.4rem, 8vw, 5rem); margin-top: 2rem; }
+h1 em { font-style: normal; color: var(--blue); }
+h2 { font-size: clamp(1.5rem, 4vw, 2.1rem); margin-bottom: 0.9rem; }
 .lead { max-width: 62ch; margin: 1.2rem 0 0; }
 section { margin-top: 3rem; }
-.sub { max-width: 62ch; margin: -0.6rem 0 1.4rem; color: var(--grey); }
+.sub { max-width: 62ch; margin: -0.4rem 0 1.4rem; color: var(--mute); }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); counter-reset: step; }
 .steps li { min-width: 0; }
-.step, .tile { display: block; height: 100%; background: var(--paper); color: var(--ink); text-decoration: none; border: 3px solid var(--ink); box-shadow: 6px 6px 0 var(--red); padding: 1rem; min-width: 0; transition: transform 0.06s, box-shadow 0.06s; }
-.step:hover, .tile:hover { transform: translate(3px, 3px); box-shadow: 3px 3px 0 var(--red); }
-.step b, .tile b { display: block; font-family: var(--display); font-weight: 400; text-transform: uppercase; font-size: 1.5rem; line-height: 1; margin-bottom: 0.4rem; overflow-wrap: anywhere; }
-.step::before { counter-increment: step; content: counter(step); display: inline-grid; place-items: center; width: 2rem; height: 2rem; background: var(--red); color: #fff; font-family: var(--display); font-size: 1.2rem; margin-bottom: 0.7rem; }
-.step span, .tile span { display: block; font-size: 0.95rem; color: #3a362f; }
+.step, .tile { display: block; height: 100%; background: var(--paper); color: var(--ink); text-decoration: none; border: 2px solid var(--ink); box-shadow: 6px 6px 0 var(--blue); padding: 1rem; min-width: 0; transition: transform 0.06s, box-shadow 0.06s; }
+.step:hover, .tile:hover { transform: translate(3px, 3px); box-shadow: 3px 3px 0 var(--hot); }
+.step b, .tile b { display: block; font-family: var(--display); font-weight: 900; text-transform: uppercase; font-size: 1.1rem; line-height: 1.1; margin-bottom: 0.4rem; overflow-wrap: anywhere; }
+.step::before { counter-increment: step; content: counter(step); display: inline-grid; place-items: center; width: 2rem; height: 2rem; background: var(--blue); color: #fff; font-family: var(--display); font-size: 1rem; margin-bottom: 0.7rem; }
+.step span, .tile span { display: block; font-size: 0.92rem; color: var(--mute); }
 .grid { display: grid; gap: 1.1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
-.tile { box-shadow: 5px 5px 0 var(--paper-2); border-color: var(--paper); background: var(--ink-2); color: var(--paper); }
-.tile span { color: var(--grey); }
-.tile:hover { box-shadow: 2px 2px 0 var(--red); border-color: var(--red); }
+.tile { box-shadow: 5px 5px 0 var(--ink); }
+.tile:hover { box-shadow: 2px 2px 0 var(--ink); background: var(--blue); color: #fff; border-color: var(--blue); }
+.tile:hover span { color: #fff; }
 .langs { margin-top: 1.4rem; display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; align-items: baseline; }
-.langs strong { font-family: var(--display); font-weight: 400; text-transform: uppercase; letter-spacing: 0.06em; color: var(--red); }
+.langs strong { font-family: var(--display); font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em; color: var(--blue); }
 .langs a { font-weight: 700; }
-.note { background: var(--paper); color: var(--ink); border: 4px solid var(--ink); box-shadow: 8px 8px 0 var(--red); padding: 1.3rem; max-width: 760px; }
-.note h2 { font-size: 2rem; margin-bottom: 0.7rem; }
+.note { background: var(--paper); color: var(--ink); border: 2px solid var(--ink); box-shadow: 8px 8px 0 var(--hot); padding: 1.3rem; max-width: 760px; }
+.note h2 { font-size: 1.8rem; margin-bottom: 0.7rem; }
 .note p { margin: 0 0 0.8rem; }
 @media (prefers-reduced-motion: reduce) { .step, .tile { transition: none; } }
 </style>
@@ -62,12 +56,12 @@ section { margin-top: 3rem; }
 <body>
 <div class="page">
   <header class="top">
-    <span class="logo" aria-label="PNK"><span>P</span><span>N</span><span>K</span></span>
+    <a class="brand" href="index.html"><img src="assets/img/the-swamp-logo.jpeg" alt="" width="52" height="52"><span>The Swamp</span></a>
     <span class="tag">visite guidée</span>
   </header>
 
   <h1>Voilà ce que <em>ça donne.</em></h1>
-  <p class="lead">PNK est une billetterie libre pour salles de concert. Ce sont de vraies pages de l’application, remplies avec des données inventées. On passe de l’une à l’autre comme sur le vrai site. Les boutons n’enregistrent rien.</p>
+  <p class="lead">The Swamp est une billetterie libre pour salles de concert. Ce sont de vraies pages de l’application, remplies avec des données inventées. On passe de l’une à l’autre comme sur le vrai site. Les boutons n’enregistrent rien.</p>
 
   <section aria-labelledby="h-public">
     <h2 id="h-public">Ce que voient les spectateurs</h2>
@@ -78,6 +72,7 @@ section { margin-top: 3rem; }
       <li><a class="step" href="e-cafards-et-fils.html"><b>Presque complet</b><span>Ce qui s’affiche quand il reste peu de places.</span></a></li>
       <li><a class="step" href="o-TICKET.html"><b>Billet</b><span>Le QR code, imprimable, reçu aussi par email.</span></a></li>
       <li><a class="step" href="o-TICKET-invoice.html"><b>Facture</b><span>Numérotée, avec HT, TVA et TTC.</span></a></li>
+      <li><a class="step" href="cgu.html"><b>Conditions</b><span>Conditions générales d’utilisation et de vente, en trois langues.</span></a></li>
     </ol>
     <p class="langs">
       <strong>Autres langues</strong>
@@ -102,7 +97,7 @@ section { margin-top: 3rem; }
       <a class="tile" href="admin-door.html"><b>Caisse et invités</b><span>Vendre à l’entrée, générer des places NIP gratuites.</span></a>
       <a class="tile" href="o-GUEST.html"><b>Billets NIP</b><span>Des invitations gratuites, créées par l’équipe.</span></a>
       <a class="tile" href="admin-reports.html"><b>Rapports</b><span>Ventes par catégorie, exports pour Excel.</span></a>
-      <a class="tile" href="admin-settings.html"><b>Réglages</b><span>Raison sociale, TVA, langue, mentions de facture.</span></a>
+      <a class="tile" href="admin-settings.html"><b>Réglages</b><span>Raison sociale, TVA, langue, mentions de facture, contact juridique.</span></a>
       <a class="tile" href="admin-staff.html"><b>Équipe</b><span>Qui peut faire quoi : propriétaire, gestionnaire, contrôle.</span></a>
       <a class="tile" href="admin-audit.html"><b>Journal</b><span>Qui a fait quoi, et quand.</span></a>
       <a class="tile" href="scan.html"><b>Scanner d’entrée</b><span>L’écran du téléphone à la porte de la salle.</span></a>
@@ -112,7 +107,7 @@ section { margin-top: 3rem; }
   <section aria-labelledby="h-code">
     <div class="note">
       <h2 id="h-code">Logiciel libre</h2>
-      <p>PNK est publié sous licence GNU AGPL-3.0. Tout le code est lisible, modifiable et réutilisable.</p>
+      <p>The Swamp est publié sous licence GNU AGPL-3.0. Tout le code est lisible, modifiable et réutilisable.</p>
       <p><a href="https://github.com/eliejesuran/PNK">Voir le code sur GitHub</a></p>
       <p>Les concerts, les noms et les commandes de cette visite sont inventés.</p>
     </div>

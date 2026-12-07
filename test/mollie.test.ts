@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runScheduled } from '../src/index';
 import { envGaps } from '../src/lib/auth';
 import type { Env } from '../src/env';
-import { expireStaleOrders, refundOrder } from '../src/services/orders';
+import { createOrder, expireStaleOrders, refundOrder, startCheckout } from '../src/services/orders';
+import { getEventById } from '../src/services/events';
+import { getSettings } from '../src/services/settings';
 import { getProvider } from '../src/services/payments';
 import { MollieApiError, MollieProvider, mollieAmount } from '../src/services/payments/mollie';
-import type { OrderRow } from '../src/services/types';
+import type { OrderRow, TicketType } from '../src/services/types';
 import { e, fakeFetch, formBody, http, json, locationOf, resetData, seedEvent, type Call, type Seed } from './helpers';
 
 const env = e as unknown as Record<string, unknown>;
@@ -28,7 +30,7 @@ afterEach(() => {
 
 /** Mollie simulé : garde l'état de chaque paiement, journalise remboursements et annulations. */
 function mollieSim() {
-  const pays = new Map<string, { status: string; value: string; refunded: boolean }>();
+  const pays = new Map<string, { status: string; value: string; refunded: boolean; metadata?: unknown }>();
   const refunds: { id: string; body: { amount: { currency: string; value: string } }; key?: string }[] = [];
   const deleted: string[] = [];
   const created: Record<string, unknown>[] = [];
@@ -37,17 +39,17 @@ function mollieSim() {
     if (state.down) return json({ status: 500, title: 'Internal Server Error', detail: 'down' }, 500);
     const u = new URL(c.url);
     if (c.method === 'POST' && u.pathname === '/v2/payments') {
-      const b = JSON.parse(c.raw) as { amount: { currency: string; value: string } };
+      const b = JSON.parse(c.raw) as { amount: { currency: string; value: string }; metadata?: unknown };
       const id = `tr_sim${++state.n}`;
       created.push(b);
-      pays.set(id, { status: 'open', value: b.amount.value, refunded: false });
+      pays.set(id, { status: 'open', value: b.amount.value, refunded: false, metadata: b.metadata });
       return json({ id, status: 'open', amount: b.amount, _links: { checkout: { href: `https://www.mollie.com/checkout/select-method/${id}` } } }, 201);
     }
     const m = /^\/v2\/payments\/(tr_\w+)(\/refunds)?$/.exec(u.pathname);
     const p = m ? pays.get(m[1]!) : undefined;
     if (!m || !p) return json({ status: 404, title: 'Not Found', detail: 'No payment exists with this token' }, 404);
     if (c.method === 'GET') {
-      return json({ id: m[1], status: p.status, amount: { currency: 'EUR', value: p.value }, amountRemaining: { currency: 'EUR', value: p.refunded ? '0.00' : p.value } });
+      return json({ id: m[1], status: p.status, amount: { currency: 'EUR', value: p.value }, amountRemaining: { currency: 'EUR', value: p.refunded ? '0.00' : p.value }, metadata: p.metadata ?? null });
     }
     if (m[2] && c.method === 'POST') {
       refunds.push({ id: m[1]!, body: JSON.parse(c.raw), key: c.headers['idempotency-key'] });
@@ -61,7 +63,10 @@ function mollieSim() {
     }
     return json({}, 405);
   });
-  return { ...f, pays, refunds, deleted, created, state, setStatus: (id: string, s: string) => (pays.get(id)!.status = s) };
+  // Paiement créé hors de la billetterie (ou « oublié » par elle) : ce que Mollie renverrait au webhook.
+  const add = (id: string, p: { status: string; value?: string; metadata?: unknown }) =>
+    pays.set(id, { status: p.status, value: p.value ?? '30.00', refunded: false, metadata: p.metadata });
+  return { ...f, pays, refunds, deleted, created, state, add, setStatus: (id: string, s: string) => (pays.get(id)!.status = s) };
 }
 
 function useMollie() {
@@ -95,7 +100,7 @@ describe('MollieProvider (API simulée)', () => {
     currency: 'EUR',
     baseUrl: 'https://billets.example.org',
     expiresAtUnix: 1_800_000_000,
-    description: 'PNK #42 — Les Sales Gosses',
+    description: 'The Swamp #42 — Les Sales Gosses',
   };
   const created = (c: Call) =>
     c.method === 'POST' && c.url.endsWith('/payments')
@@ -114,12 +119,12 @@ describe('MollieProvider (API simulée)', () => {
     expect(c.headers['idempotency-key']).toBe('pnk-checkout-42');
     const b = JSON.parse(c.raw);
     expect(b.amount).toEqual({ currency: 'EUR', value: '60.00' });
-    expect(b.description).toBe('PNK #42 — Les Sales Gosses');
+    expect(b.description).toBe('The Swamp #42 — Les Sales Gosses');
     expect(b.redirectUrl).toBe(`https://billets.example.org/o/${'T'.repeat(32)}`);
     expect(b.cancelUrl).toBe(`https://billets.example.org/o/${'T'.repeat(32)}?cancelled=1`);
     expect(b.webhookUrl).toBe('https://billets.example.org/webhooks/mollie');
     expect(b.locale).toBe('nl_BE');
-    expect(b.metadata).toEqual({ order_id: 42 });
+    expect(b.metadata).toEqual({ order_id: 42, app: 'swamp' });
     expect('method' in b).toBe(false); // le client choisit sur la page de Mollie
   });
 
@@ -289,7 +294,7 @@ describe('achat avec Mollie via le site', () => {
     expect((await order(token)).status).toBe('pending');
     // contenu sans rapport : ignoré sans appeler l'API
     const before = sim.calls.length;
-    for (const body of ['id=tr_inconnu', 'id=x', 'id=tr_..%2F..%2Fadmin', 'id=', 'rien=1', 'id[]=tr_sim1']) {
+    for (const body of ['id=x', 'id=tr_..%2F..%2Fadmin', 'id=', 'rien=1', 'id[]=tr_sim1']) {
       const r = await http('/webhooks/mollie', { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
       expect(r.status, body).toBe(200);
     }
@@ -297,16 +302,21 @@ describe('achat avec Mollie via le site', () => {
     expect(json_.status).toBe(200);
     expect((await order(token)).status).toBe('pending'); // un faux « status: paid » dans le corps ne compte pas
     expect(sim.calls.length).toBe(before);
+    // identifiant bien formé mais inconnu : une seule relecture chez Mollie (404), rien d’autre
+    expect((await webhook('tr_inconnu')).status).toBe(200);
+    expect(sim.calls.length).toBe(before + 1);
     expect(await count('SELECT COUNT(*) AS n FROM tickets')).toBe(0);
   });
 
-  it('notification pour une commande d’un autre fournisseur : ignorée', async () => {
+  it('paiement reçu pour une commande réglée chez un autre fournisseur : rendu, commande intacte', async () => {
     const sim = useMollie();
     const token = await buy(await seedEvent());
     await e.DB.prepare("UPDATE orders SET provider = 'stripe' WHERE token = ?1").bind(token).run();
     sim.setStatus('tr_sim1', 'paid');
     expect((await webhook('tr_sim1')).status).toBe(200);
     expect((await order(token)).status).toBe('pending');
+    expect(sim.refunds.map((r) => r.id)).toEqual(['tr_sim1']);
+    expect(sim.refunds[0]!.key).toBe('pnk-stray-tr_sim1');
   });
 
   it('paiement abandonné, annulé ou échoué : la notification libère les places', async () => {
@@ -359,17 +369,17 @@ describe('achat avec Mollie via le site', () => {
     sim.setStatus('tr_sim1', 'paid');
     await webhook('tr_sim1');
     const o = await order(token);
-    const r = await refundOrder(e, o, 'owner@pnk.test');
+    const r = await refundOrder(e, o, 'owner@swamp.test');
     expect(r.ok).toBe(true);
-    expect(sim.refunds).toEqual([{ id: 'tr_sim1', body: { amount: { currency: 'EUR', value: '30.00' }, description: 'Remboursement PNK' }, key: `pnk-refund-${o.id}` }]);
+    expect(sim.refunds).toEqual([{ id: 'tr_sim1', body: { amount: { currency: 'EUR', value: '30.00' }, description: 'Remboursement The Swamp' }, key: `pnk-refund-${o.id}` }]);
     expect((await order(token)).status).toBe('refunded');
     expect(await count("SELECT COUNT(*) AS n FROM tickets WHERE status = 'void'")).toBe(2);
-    // déjà remboursé chez Mollie (remboursement fait dans leur tableau de bord) : PNK se met quand même à jour
+    // déjà remboursé chez Mollie (remboursement fait dans leur tableau de bord) : The Swamp se met quand même à jour
     const token2 = await buy(await seedEvent());
     sim.setStatus('tr_sim2', 'paid');
     await webhook('tr_sim2');
     sim.pays.get('tr_sim2')!.refunded = true;
-    expect((await refundOrder(e, await order(token2), 'owner@pnk.test')).ok).toBe(true);
+    expect((await refundOrder(e, await order(token2), 'owner@swamp.test')).ok).toBe(true);
     expect(sim.refunds.length).toBe(1); // aucun second remboursement envoyé
     expect((await order(token2)).status).toBe('refunded');
   });
@@ -424,5 +434,181 @@ describe('achat avec Mollie via le site', () => {
     const paid = await seedEvent();
     await http('/admin/door', { form: { type_id: String(paid.standardId), qty: '2', mode: 'cash' } });
     expect(sim.calls.length).toBe(0);
+  });
+});
+
+// ---------- Rapprochement des paiements inconnus (B-02) ----------
+
+/** Base dont les requêtes correspondantes échouent (panne ciblée) ; les autres passent. */
+function failOn(db: D1Database, match: (sql: string) => boolean): D1Database {
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === 'prepare') {
+        return (sql: string) => {
+          if (!match(sql)) return target.prepare(sql);
+          const boom = () => Promise.reject(new Error('panne de base (test)'));
+          const stmt = { bind: () => stmt, run: boom, first: boom, all: boom, raw: boom };
+          return stmt as unknown as D1PreparedStatement;
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+/** Commande en attente créée en base, sans aucun paiement : elle n'est reliée à rien. */
+async function openOrder(s: Seed, qty = 2) {
+  const event = (await getEventById(e.DB, s.eventId))!;
+  const types = (await e.DB.prepare('SELECT * FROM ticket_types WHERE event_id = ?1').bind(s.eventId).all<TicketType>()).results;
+  const res = await createOrder(e.DB, {
+    event,
+    settings: await getSettings(e.DB),
+    types,
+    lines: [{ ticketTypeId: s.standardId, qty }],
+    email: 'jean@example.com',
+    name: 'Jean Test',
+    lang: 'fr',
+  });
+  if (!res.ok) throw new Error(`commande impossible : ${res.reason}`);
+  return { order: res.order, items: res.items, event };
+}
+
+const byId = async (id: number) => (await e.DB.prepare('SELECT * FROM orders WHERE id = ?1').bind(id).first<OrderRow>())!;
+const paidFor = (sim: ReturnType<typeof mollieSim>, id: string, orderId: number, value = '30.00') =>
+  sim.add(id, { status: 'paid', value, metadata: { order_id: orderId, app: 'swamp' } });
+
+describe('rapprochement des paiements inconnus (B-02)', () => {
+  it('lien impossible à enregistrer après la création : le paiement chez Mollie est fermé, la commande annulée', async () => {
+    const sim = useMollie();
+    const { order, items, event } = await openOrder(await seedEvent());
+    const broken = { ...e, DB: failOn(e.DB, (sql) => sql.startsWith('UPDATE orders SET provider = ?2')) } as Env;
+    const out = await startCheckout(broken, order, event, items, 'https://billets.example.org');
+    expect(out.kind).toBe('unavailable');
+    expect(sim.created.length).toBe(1); // le paiement a bien été créé chez Mollie…
+    expect(sim.deleted).toEqual(['tr_sim1']); // …et il est aussitôt fermé : impossible à payer
+    expect(sim.pays.get('tr_sim1')!.status).toBe('canceled');
+    expect((await byId(order.id)).status).toBe('cancelled');
+  });
+
+  it('paiement marqué pour cette commande mais non relié : la commande en attente le reçoit et est payée', async () => {
+    const sim = useMollie();
+    const { order: placed } = await openOrder(await seedEvent({ standardQuota: 10 }));
+    paidFor(sim, 'tr_stray1', placed.id);
+    expect((await webhook('tr_stray1')).status).toBe(200);
+    expect(await byId(placed.id)).toMatchObject({ status: 'paid', provider: 'mollie', provider_session_id: 'tr_stray1', provider_payment_id: 'tr_stray1' });
+    expect(await count('SELECT COUNT(*) AS n FROM tickets WHERE order_id = ?1', placed.id)).toBe(2);
+    expect(sim.refunds).toEqual([]);
+    expect(await count("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'payment.linked'")).toBe(1);
+  });
+
+  it('commande expirée entre-temps, places encore libres : le paiement la rétablit', async () => {
+    const sim = useMollie();
+    const { order: placed } = await openOrder(await seedEvent({ standardQuota: 10 }));
+    await e.DB.prepare("UPDATE orders SET status = 'expired' WHERE id = ?1").bind(placed.id).run();
+    paidFor(sim, 'tr_late1', placed.id);
+    expect((await webhook('tr_late1')).status).toBe(200);
+    expect((await byId(placed.id)).status).toBe('paid');
+    expect(await count('SELECT COUNT(*) AS n FROM tickets WHERE order_id = ?1', placed.id)).toBe(2);
+    expect(sim.refunds).toEqual([]);
+  });
+
+  it('commande expirée et places reprises entre-temps : le paiement reçu est remboursé automatiquement', async () => {
+    const sim = useMollie();
+    const s = await seedEvent({ standardQuota: 2 });
+    const { order: placed } = await openOrder(s, 2);
+    await e.DB.prepare("UPDATE orders SET status = 'expired' WHERE id = ?1").bind(placed.id).run();
+    await openOrder(s, 2); // quelqu'un d'autre prend les deux places
+    paidFor(sim, 'tr_late2', placed.id);
+    expect((await webhook('tr_late2')).status).toBe(200);
+    expect((await byId(placed.id)).status).toBe('refunded');
+    expect(sim.refunds.map((r) => r.key)).toEqual([`pnk-oversold-${placed.id}`]);
+    expect(await count('SELECT COUNT(*) AS n FROM tickets WHERE order_id = ?1', placed.id)).toBe(0);
+  });
+
+  it('paiement déjà relié à une commande payée : le second est remboursé, la commande ne change pas', async () => {
+    const sim = useMollie();
+    const { order: placed } = await openOrder(await seedEvent({ standardQuota: 10 }));
+    paidFor(sim, 'tr_first', placed.id);
+    expect((await webhook('tr_first')).status).toBe(200);
+    paidFor(sim, 'tr_second', placed.id);
+    expect((await webhook('tr_second')).status).toBe(200);
+    expect(await byId(placed.id)).toMatchObject({ status: 'paid', provider_payment_id: 'tr_first' });
+    expect(sim.refunds.map((r) => [r.id, r.key])).toEqual([['tr_second', 'pnk-stray-tr_second']]);
+    expect(await count('SELECT COUNT(*) AS n FROM tickets WHERE order_id = ?1', placed.id)).toBe(2);
+  });
+
+  it('autre session encore ouverte : le premier paiement reçu règle la commande, l’ancienne session est fermée', async () => {
+    const sim = useMollie();
+    const token = await buy(await seedEvent({ standardQuota: 10 })); // tr_sim1, ouvert et relié à la commande
+    const placed = await order(token);
+    paidFor(sim, 'tr_other', placed.id);
+    expect((await webhook('tr_other')).status).toBe(200);
+    expect(await byId(placed.id)).toMatchObject({ status: 'paid', provider_session_id: 'tr_other', provider_payment_id: 'tr_other' });
+    expect(sim.deleted).toEqual(['tr_sim1']);
+    expect(sim.refunds).toEqual([]);
+  });
+
+  it('paiement non payé : rien à faire', async () => {
+    const sim = useMollie();
+    const { order: placed } = await openOrder(await seedEvent({ standardQuota: 10 }));
+    sim.add('tr_open1', { status: 'open', metadata: { order_id: placed.id, app: 'swamp' } });
+    expect((await webhook('tr_open1')).status).toBe(200);
+    expect((await byId(placed.id)).status).toBe('pending');
+    expect(sim.refunds).toEqual([]);
+  });
+
+  it('paiement sans la marque de la billetterie : jamais remboursé, jamais rattaché', async () => {
+    const sim = useMollie();
+    const { order: placed } = await openOrder(await seedEvent({ standardQuota: 10 }));
+    sim.add('tr_foreign', { status: 'paid', metadata: { order_id: placed.id } }); // pas de marque app : ce compte sert peut-être à autre chose
+    expect((await webhook('tr_foreign')).status).toBe(200);
+    expect(sim.refunds).toEqual([]);
+    expect((await byId(placed.id)).status).toBe('pending');
+  });
+
+  it('paiement qui désigne une commande inexistante : remboursé, décision tracée au journal', async () => {
+    const sim = useMollie();
+    sim.add('tr_orphan', { status: 'paid', metadata: { order_id: 999999, app: 'swamp' } });
+    expect((await webhook('tr_orphan')).status).toBe(200);
+    expect(sim.refunds.map((r) => [r.id, r.key])).toEqual([['tr_orphan', 'pnk-stray-tr_orphan']]);
+    expect(await count("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'payment.orphan_refunded' AND entity_id = 'tr_orphan'")).toBe(1);
+  });
+
+  it('identifiant inconnu de ce compte : une seule relecture chez Mollie, pas de nouvel essai', async () => {
+    const sim = useMollie();
+    expect((await webhook('tr_nope')).status).toBe(200);
+    expect(sim.calls.length).toBe(1);
+    expect(sim.refunds).toEqual([]);
+  });
+
+  it('panne de l’API pendant la relecture d’un paiement inconnu : 500, puis rapprochement au réessai', async () => {
+    const sim = useMollie();
+    const { order: placed } = await openOrder(await seedEvent({ standardQuota: 10 }));
+    paidFor(sim, 'tr_retry', placed.id);
+    sim.state.down = true;
+    expect((await webhook('tr_retry')).status).toBe(500); // Mollie réessaiera
+    expect((await byId(placed.id)).status).toBe('pending');
+    sim.state.down = false;
+    expect((await webhook('tr_retry')).status).toBe(200);
+    expect((await byId(placed.id)).status).toBe('paid');
+  });
+
+  it('rejeu de la même notification : une seule validation, un seul jeu de billets', async () => {
+    const sim = useMollie();
+    const { order: placed } = await openOrder(await seedEvent({ standardQuota: 10 }));
+    paidFor(sim, 'tr_replay', placed.id);
+    for (let i = 0; i < 3; i++) expect((await webhook('tr_replay')).status).toBe(200);
+    expect(await count('SELECT COUNT(*) AS n FROM tickets WHERE order_id = ?1', placed.id)).toBe(2);
+    expect(await count('SELECT COUNT(*) AS n FROM orders WHERE invoice_seq IS NOT NULL')).toBe(1);
+    expect(sim.refunds).toEqual([]);
+  });
+
+  it('trop de relectures de paiements inconnus dans la fenêtre : 503, Mollie réessaiera plus tard', async () => {
+    useMollie();
+    const statuses: number[] = [];
+    for (let i = 0; i < 121; i++) statuses.push((await webhook(`tr_flood${i}`)).status);
+    expect(statuses.slice(0, 120).every((st) => st === 200)).toBe(true);
+    expect(statuses[120]).toBe(503);
   });
 });

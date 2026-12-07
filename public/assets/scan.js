@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* PNK — scanner d'entrée : caméra (BarcodeDetector, sinon jsQR), saisie manuelle, retour visuel/sonore. */
+/* The Swamp — scanner d'entrée : caméra (BarcodeDetector, sinon jsQR), saisie manuelle, retour visuel/sonore. */
 (function () {
   'use strict';
   var $ = function (s) { return document.querySelector(s); };
@@ -57,7 +57,7 @@
     void: ['BILLET ANNULÉ', 'bad'],
     wrong_event: ['AUTRE CONCERT', 'bad'],
     unknown: ['INCONNU', 'bad'],
-    invalid: ['PAS UN BILLET PNK', 'bad'],
+    invalid: ['PAS UN BILLET THE SWAMP', 'bad'],
   };
 
   function show(res) {

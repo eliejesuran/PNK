@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Génère le site de démonstration statique de PNK (pour GitHub Pages) à partir d'une instance LOCALE remplie avec seed/dev.sql.
+"""Génère le site de démonstration statique de The Swamp (pour GitHub Pages) à partir d'une instance LOCALE remplie avec seed/dev.sql.
 
 Les vraies pages sont capturées, les liens internes réécrits vers les pages capturées, les formulaires neutralisés.
 
@@ -132,7 +132,7 @@ def main():
     for k, t in pages.items():
         (out / files[k]).write_text(rewrite(t), encoding='utf-8')
 
-    css = (ROOT / 'public/assets/pnk.css').read_text(encoding='utf-8').replace('/assets/fonts/', 'fonts/')
+    css = (ROOT / 'public/assets/swamp.css').read_text(encoding='utf-8').replace('/assets/fonts/', 'fonts/')
     css += '''
 .tour-bar { position: sticky; top: 0; z-index: 100; display: flex; gap: 0.4rem 1rem; justify-content: space-between; flex-wrap: wrap;
   background: #fff; color: #0b0b0b; border-bottom: 3px solid #d7000f; padding: 0.4rem 1rem; font: 700 0.85rem 'Courier Prime', 'Courier New', monospace; }
@@ -140,10 +140,13 @@ def main():
 .tour-toast { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 200; background: #0b0b0b; color: #f1ebdd;
   border: 3px solid #d7000f; padding: 0.6rem 1rem; font: 700 0.95rem 'Courier Prime', monospace; max-width: 92vw; }
 '''
-    (out / 'assets/pnk.css').write_text(css, encoding='utf-8')
+    (out / 'assets/swamp.css').write_text(css, encoding='utf-8')
     for f in (ROOT / 'public/assets/fonts').glob('*.woff2'):
         shutil.copy(f, out / 'assets/fonts' / f.name)
     shutil.copy(ROOT / 'public/assets/app.js', out / 'assets/app.js')
+    shutil.copy(ROOT / 'public/assets/theme.js', out / 'assets/theme.js')
+    (out / 'assets/img').mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / 'public/assets/img/the-swamp-logo.jpeg', out / 'assets/img/the-swamp-logo.jpeg')
     shutil.copy(ROOT / 'public/favicon.svg', out / 'favicon.svg')
     (out / 'assets/tour.js').write_text('''/* SPDX-License-Identifier: AGPL-3.0-or-later */
 (function () {

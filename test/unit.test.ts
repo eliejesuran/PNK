@@ -29,7 +29,7 @@ describe('codes de billets', () => {
   it('corrige O/I/L et refuse le reste', () => {
     expect(normalizeTicketCode('OOOO-IIII-LLLL-0011')).toBe('0000111111110011');
     expect(normalizeTicketCode('')).toBeNull();
-    expect(normalizeTicketCode('PNK:ABC')).toBeNull();
+    expect(normalizeTicketCode('SWAMP:ABC')).toBeNull();
     expect(normalizeTicketCode('https://evil.example/' + 'A'.repeat(16))).toBeNull();
     expect(normalizeTicketCode('UUUUUUUUUUUUUUUU')).toBeNull(); // U n'existe pas en Crockford
   });
@@ -98,18 +98,18 @@ describe('fuseaux horaires', () => {
 
 describe('QR codes', () => {
   it('matrice carrée et déterministe', () => {
-    const m = qrMatrix('PNK:7K3M9QX2VD4TH8NB');
+    const m = qrMatrix('SWAMP:7K3M9QX2VD4TH8NB');
     expect(m.length).toBeGreaterThanOrEqual(21);
     expect(m.every((r) => r.length === m.length)).toBe(true);
-    expect(qrMatrix('PNK:7K3M9QX2VD4TH8NB')).toEqual(m);
+    expect(qrMatrix('SWAMP:7K3M9QX2VD4TH8NB')).toEqual(m);
   });
   it('SVG : chemin non vide, viewBox avec zone de silence', () => {
-    const r = qrSvgPath('PNK:7K3M9QX2VD4TH8NB');
+    const r = qrSvgPath('SWAMP:7K3M9QX2VD4TH8NB');
     expect(r.d.startsWith('M')).toBe(true);
-    expect(r.size).toBe(qrMatrix('PNK:7K3M9QX2VD4TH8NB').length + 8);
+    expect(r.size).toBe(qrMatrix('SWAMP:7K3M9QX2VD4TH8NB').length + 8);
   });
   it('PNG : signature, en-tête IHDR 1 bit et IEND valides', () => {
-    const png = qrPng('PNK:7K3M9QX2VD4TH8NB', 4);
+    const png = qrPng('SWAMP:7K3M9QX2VD4TH8NB', 4);
     expect([...png.slice(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
     expect(new TextDecoder().decode(png.slice(12, 16))).toBe('IHDR');
     expect(png[24]).toBe(1); // profondeur de bits
@@ -128,7 +128,7 @@ describe('texte', () => {
     expect(isEmail('a@b')).toBe(false);
     expect(isEmail('a b@c.de')).toBe(false);
     expect(isEmail('<x>@y.zz')).toBe(false);
-    expect(parseMailbox('PNK <billets@x.org>')).toEqual({ name: 'PNK', email: 'billets@x.org' });
+    expect(parseMailbox('The Swamp <billets@x.org>')).toEqual({ name: 'The Swamp', email: 'billets@x.org' });
     expect(parseMailbox('billets@x.org')).toEqual({ email: 'billets@x.org' });
   });
   it('CSV neutralise les formules et échappe', () => {

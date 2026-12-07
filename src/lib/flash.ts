@@ -8,7 +8,7 @@ import type { AppEnv } from '../env';
 export type Flash = { kind: 'ok' | 'err' | 'info'; text: string };
 
 export function setFlash(c: Context<AppEnv>, kind: Flash['kind'], text: string): void {
-  setCookie(c, 'pnk_flash', JSON.stringify({ kind, text: text.slice(0, 300) }), {
+  setCookie(c, 'swamp_flash', JSON.stringify({ kind, text: text.slice(0, 300) }), {
     path: '/',
     httpOnly: true,
     sameSite: 'Lax',
@@ -18,9 +18,9 @@ export function setFlash(c: Context<AppEnv>, kind: Flash['kind'], text: string):
 }
 
 export function takeFlash(c: Context<AppEnv>): Flash | null {
-  const raw = getCookie(c, 'pnk_flash');
+  const raw = getCookie(c, 'swamp_flash');
   if (!raw) return null;
-  deleteCookie(c, 'pnk_flash', { path: '/' });
+  deleteCookie(c, 'swamp_flash', { path: '/' });
   try {
     const v = JSON.parse(raw) as Partial<Flash>;
     if ((v.kind === 'ok' || v.kind === 'err' || v.kind === 'info') && typeof v.text === 'string') return { kind: v.kind, text: v.text };

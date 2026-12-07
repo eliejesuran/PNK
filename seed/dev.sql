@@ -1,4 +1,4 @@
--- PNK — données de démonstration pour le développement LOCAL uniquement (npm run db:seed:local).
+-- The Swamp — données de démonstration pour le développement LOCAL uniquement (npm run db:seed:local).
 -- Ne jamais exécuter sur la base de production.
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 

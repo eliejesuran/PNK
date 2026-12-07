@@ -61,7 +61,7 @@ describe('pages publiques', () => {
     const html = await res.text();
     expect(html).toContain('<html lang="nl">');
     expect(html).toContain('Betalen');
-    expect(res.headers.get('set-cookie')).toContain('pnk_lang=nl');
+    expect(res.headers.get('set-cookie')).toContain('swamp_lang=nl');
     const en = await (await http(`/e/${s.slug}`, { headers: { 'Accept-Language': 'en-GB,en;q=0.9' } })).text();
     expect(en).toContain('Terms of sale'.slice(0, 0) + 'Tickets');
     expect(en).toContain('<html lang="en">');
@@ -146,7 +146,7 @@ describe('achat', () => {
     await pay(token);
     const html = await (await http(`/o/${token}/invoice`)).text();
     const year = new Date().getFullYear();
-    expect(html).toContain(`PNK-${year}-00001`);
+    expect(html).toContain(`SWAMP-${year}-00001`);
     expect(html).toContain('Les Punks ASBL');
     expect(html).toContain('BE0123.456.789');
     expect(html).toContain('ACME SPRL');
@@ -450,13 +450,13 @@ describe('remboursement', () => {
     await pay(token);
     const o = (await orderByToken(token))!;
     expect((await checkout(s)).status).toBe(409); // complet
-    const r = await refundOrder(e, o, 'owner@pnk.test');
+    const r = await refundOrder(e, o, 'owner@swamp.test');
     expect(r.ok).toBe(true);
     expect((await orderByToken(token))!.status).toBe('refunded');
     expect(await count("SELECT COUNT(*) AS n FROM tickets WHERE order_id = ?1 AND status = 'void'", o.id)).toBe(2);
     expect((await checkout(s)).status).toBe(303); // places libérées
     expect(await (await http(`/o/${token}`)).text()).toContain('ANNULÉ');
-    const again = await refundOrder(e, (await orderByToken(token))!, 'owner@pnk.test');
+    const again = await refundOrder(e, (await orderByToken(token))!, 'owner@swamp.test');
     expect(again.ok).toBe(false); // pas deux fois
   });
 });

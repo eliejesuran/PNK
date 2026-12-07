@@ -10,10 +10,8 @@ const out = join(root, 'public', 'assets');
 mkdirSync(join(out, 'fonts'), { recursive: true });
 
 const fonts = [
-  ['@fontsource/anton', 'anton-latin-400-normal.woff2'],
   ['@fontsource/courier-prime', 'courier-prime-latin-400-normal.woff2'],
   ['@fontsource/courier-prime', 'courier-prime-latin-700-normal.woff2'],
-  ['@fontsource/permanent-marker', 'permanent-marker-latin-400-normal.woff2'],
 ];
 for (const [pkg, file] of fonts) {
   copyFileSync(join(root, 'node_modules', pkg, 'files', file), join(out, 'fonts', file));

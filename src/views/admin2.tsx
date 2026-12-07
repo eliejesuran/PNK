@@ -5,9 +5,9 @@ import type { FC } from 'hono/jsx';
 import type { Role } from '../env';
 import { ROLE_LABEL } from '../lib/auth';
 import { formatDateTime } from '../lib/time';
-import type { Settings } from '../services/settings';
+import { DEFAULT_ORG_NAME, type Settings } from '../services/settings';
 import { Field, Shell, type A } from './admin';
-import { DOCTYPE, Logo } from './layout';
+import { Brand, DOCTYPE } from './layout';
 
 // ---------- Réglages ----------
 
@@ -43,6 +43,9 @@ export const SettingsView: FC<{ a: A; s: Settings; vatPercent: string; errors: s
         <Field id="org_email" label="Email de contact">
           <input id="org_email" name="org_email" type="email" maxlength={254} value={s.org_email} />
         </Field>
+        <Field id="legal_email" label="Email pour les demandes légales" hint="CGU, données personnelles, droit à l’image. Vide = email de contact.">
+          <input id="legal_email" name="legal_email" type="email" maxlength={254} value={s.legal_email} />
+        </Field>
         <Field id="org_phone" label="Téléphone">
           <input id="org_phone" name="org_phone" type="text" maxlength={40} value={s.org_phone} />
         </Field>
@@ -76,10 +79,10 @@ export const SettingsView: FC<{ a: A; s: Settings; vatPercent: string; errors: s
             ))}
           </select>
         </Field>
-        <Field id="invoice_prefix" label="Préfixe des factures" hint="Lettres et chiffres. Ex. : PNK → PNK-2026-00001">
+        <Field id="invoice_prefix" label="Préfixe des factures" hint="Lettres et chiffres. Ex. : SWAMP → SWAMP-2026-00001">
           <input id="invoice_prefix" name="invoice_prefix" type="text" maxlength={10} value={s.invoice_prefix} />
         </Field>
-        <Field id="terms_url" label="Lien des conditions de vente (URL)" hint="Affiché sur la page d’achat et en pied de page" wide>
+        <Field id="terms_url" label="Conditions externes (URL, facultatif)" hint="Laisse vide pour utiliser les conditions générales intégrées au site (/cgu)" wide>
           <input id="terms_url" name="terms_url" type="url" maxlength={300} value={s.terms_url} />
         </Field>
         <Field id="invoice_footer" label="Mentions de pied de facture" hint="Ex. : conditions de paiement, mention légale, IBAN…" wide>
@@ -241,14 +244,14 @@ export const ScanView: FC<{
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="robots" content="noindex, nofollow" />
-        <meta name="theme-color" content="#0b0b0b" />
-        <title>Scanner · PNK</title>
+        <meta name="theme-color" content="#050505" />
+        <title>Scanner · The Swamp</title>
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-        <link rel="stylesheet" href="/assets/pnk.css" />
+        <link rel="stylesheet" href="/assets/swamp.css" />
       </head>
       <body class="scan-body">
         <header class="top">
-          <Logo />
+          <Brand name={DEFAULT_ORG_NAME} />
           <span>
             {email} {canManage ? <a href="/admin">· back-office</a> : null}
           </span>

@@ -19,10 +19,10 @@ async function loginAs(email: string, role?: 'owner' | 'manager' | 'scanner') {
 
 beforeEach(async () => {
   await resetData();
-  await loginAs('owner@pnk.test'); // promu owner via BOOTSTRAP_OWNERS à la première requête
+  await loginAs('owner@swamp.test'); // promu owner via BOOTSTRAP_OWNERS à la première requête
 });
 afterEach(() => {
-  env.DEV_USER_EMAIL = 'owner@pnk.test';
+  env.DEV_USER_EMAIL = 'owner@swamp.test';
   env.ENVIRONMENT = 'development';
   env.ACCESS_TEAM_DOMAIN = undefined;
   env.ACCESS_AUD = undefined;
@@ -32,7 +32,7 @@ describe('contrôle d’accès', () => {
   it('le propriétaire d’amorçage entre et devient owner', async () => {
     const res = await http('/admin');
     expect(res.status).toBe(200);
-    expect(await count("SELECT COUNT(*) AS n FROM staff WHERE email = 'owner@pnk.test' AND role = 'owner'")).toBe(1);
+    expect(await count("SELECT COUNT(*) AS n FROM staff WHERE email = 'owner@swamp.test' AND role = 'owner'")).toBe(1);
     expect(res.headers.get('x-robots-tag')).toContain('noindex');
   });
 
@@ -59,26 +59,26 @@ describe('contrôle d’accès', () => {
 
   it('un en-tête d’email forgé ne donne aucun accès (seul un JWT Access signé compte)', async () => {
     env.ENVIRONMENT = 'production';
-    env.ACCESS_TEAM_DOMAIN = 'pnk-test.invalid';
+    env.ACCESS_TEAM_DOMAIN = 'swamp-test.invalid';
     env.ACCESS_AUD = 'aud123';
     const forged = {
-      'Cf-Access-Authenticated-User-Email': 'owner@pnk.test',
-      'X-Forwarded-Email': 'owner@pnk.test',
+      'Cf-Access-Authenticated-User-Email': 'owner@swamp.test',
+      'X-Forwarded-Email': 'owner@swamp.test',
     };
     expect((await http('/admin', { headers: forged })).status).toBe(401);
     expect((await http('/admin', { headers: { ...forged, 'Cf-Access-Jwt-Assertion': 'pas.un.jwt' } })).status).toBe(401);
-    const fakeJwt = `${btoa('{"alg":"none"}')}.${btoa('{"email":"owner@pnk.test","aud":"aud123"}')}.`;
+    const fakeJwt = `${btoa('{"alg":"none"}')}.${btoa('{"email":"owner@swamp.test","aud":"aud123"}')}.`;
     expect((await http('/admin', { headers: { 'Cf-Access-Jwt-Assertion': fakeJwt } })).status).toBe(401);
   });
 
   it('rôles : scanner < manager < owner', async () => {
-    await loginAs('scan@pnk.test', 'scanner');
+    await loginAs('scan@swamp.test', 'scanner');
     expect((await http('/scan')).status).toBe(200);
     expect((await http('/admin')).status).toBe(403);
     expect((await http('/admin/orders')).status).toBe(403);
     expect((await http('/admin/export/attendees.csv')).status).toBe(403);
 
-    await loginAs('manager@pnk.test', 'manager');
+    await loginAs('manager@swamp.test', 'manager');
     expect((await http('/admin')).status).toBe(200);
     expect((await http('/scan')).status).toBe(200);
     expect((await http('/admin/settings')).status).toBe(403);
@@ -86,7 +86,7 @@ describe('contrôle d’accès', () => {
     expect((await http('/admin/audit')).status).toBe(403);
     expect((await http('/admin/staff', { form: { email: 'x@y.zz', role: 'owner' } })).status).toBe(403);
 
-    await loginAs('owner@pnk.test');
+    await loginAs('owner@swamp.test');
     for (const p of ['/admin/settings', '/admin/staff', '/admin/audit']) expect((await http(p)).status, p).toBe(200);
   });
 
@@ -303,7 +303,7 @@ describe('caisse et invités', () => {
     expect(res.status).toBe(303);
     expect(locationOf(res)).toMatch(/^\/o\/[\w-]{32}\?print=1$/);
     const o = (await e.DB.prepare('SELECT * FROM orders').first<OrderRow>())!;
-    expect(o).toMatchObject({ status: 'paid', channel: 'door', payment_method: 'cash', total_cents: 4500, created_by: 'owner@pnk.test', invoice_seq: 1 });
+    expect(o).toMatchObject({ status: 'paid', channel: 'door', payment_method: 'cash', total_cents: 4500, created_by: 'owner@swamp.test', invoice_seq: 1 });
     expect(await count('SELECT COUNT(*) AS n FROM tickets WHERE order_id = ?1', o.id)).toBe(3);
     const page = await (await http(locationOf(res))).text();
     expect(page).toContain('data-autoprint');
@@ -337,7 +337,7 @@ describe('caisse et invités', () => {
 
   it('un scanner ne peut pas vendre', async () => {
     const s = await seedEvent();
-    await loginAs('scan@pnk.test', 'scanner');
+    await loginAs('scan@swamp.test', 'scanner');
     expect((await http('/admin/door', { form: { type_id: String(s.standardId), qty: '1', mode: 'guest' } })).status).toBe(403);
   });
 });
@@ -352,7 +352,7 @@ describe('scanner d’entrée', () => {
   it('billet valide -> OK une fois, puis "déjà entré"', async () => {
     const s = await seedEvent();
     const [code] = await ticket(s);
-    const first = await scan(`PNK:${code}`, s.eventId);
+    const first = await scan(`SWAMP:${code}`, s.eventId);
     expect(first).toMatchObject({ result: 'ok', type: 'Standard', holder: 'Zoé', checkedIn: 1, total: 2 });
     const second = await scan(code!, s.eventId);
     expect(second).toMatchObject({ result: 'already', holder: 'Zoé', checkedIn: 1 });
@@ -367,7 +367,7 @@ describe('scanner d’entrée', () => {
     expect(await scan(hand, s.eventId)).toMatchObject({ result: 'ok' });
   });
 
-  it('refuse : inconnu, pas un billet PNK, autre concert, billet annulé', async () => {
+  it('refuse : inconnu, pas un billet The Swamp, autre concert, billet annulé', async () => {
     const s = await seedEvent();
     const other = await seedEvent();
     const [code] = await ticket(s);
@@ -400,7 +400,7 @@ describe('scanner d’entrée', () => {
   it('un scanner voit la page de scan avec les concerts du moment', async () => {
     const s = await seedEvent({ startsInDays: 2 });
     await seedEvent({ startsInDays: 90 }); // trop loin : pas proposé
-    await loginAs('scan@pnk.test', 'scanner');
+    await loginAs('scan@swamp.test', 'scanner');
     const html = await (await http('/scan')).text();
     expect(html).toContain(`value="${s.eventId}"`);
     expect(html.match(/<option/g)?.length).toBe(1);
@@ -443,8 +443,8 @@ describe('commandes, remboursement, exports', () => {
     expect((await e.DB.prepare('SELECT status FROM orders WHERE id = ?1').bind(o.id).first<{ status: string }>())!.status).toBe('refunded');
     const actions = (await e.DB.prepare('SELECT action, actor FROM audit_log ORDER BY id').all<{ action: string; actor: string }>()).results;
     expect(actions).toEqual([
-      { action: 'order.resend', actor: 'owner@pnk.test' },
-      { action: 'order.refund', actor: 'owner@pnk.test' },
+      { action: 'order.resend', actor: 'owner@swamp.test' },
+      { action: 'order.refund', actor: 'owner@swamp.test' },
     ]);
     // pas de double remboursement ni de renvoi d'email pour une commande remboursée
     await http(`/admin/orders/${o.id}/refund`, { method: 'POST' });
@@ -528,7 +528,7 @@ describe('réglages et équipe', () => {
     expect(r.status).toBe(400);
     const t = await r.text();
     for (const m of ['TVA par défaut invalide', 'Fuseau horaire inconnu', 'Email de contact invalide', 'https://', 'Langue invalide', 'préfixe']) expect(t, m).toContain(m);
-    expect((await e.DB.prepare("SELECT value FROM settings WHERE key = 'org_name'").first<{ value: string }>())!.value).toBe('PNK');
+    expect((await e.DB.prepare("SELECT value FROM settings WHERE key = 'org_name'").first<{ value: string }>())!.value).toBe('The Swamp');
   });
 
   it('équipe : ajout, changement de rôle, protection du dernier propriétaire et de soi-même', async () => {
@@ -540,9 +540,9 @@ describe('réglages et équipe', () => {
     expect(await count('SELECT COUNT(*) AS n FROM staff')).toBe(2);
 
     // le seul propriétaire ne peut ni se rétrograder ni se retirer
-    await http('/admin/staff/role', { form: { email: 'owner@pnk.test', role: 'scanner' } });
-    await http('/admin/staff/delete', { form: { email: 'owner@pnk.test' } });
-    expect(await e.DB.prepare("SELECT role FROM staff WHERE email = 'owner@pnk.test'").first()).toEqual({ role: 'owner' });
+    await http('/admin/staff/role', { form: { email: 'owner@swamp.test', role: 'scanner' } });
+    await http('/admin/staff/delete', { form: { email: 'owner@swamp.test' } });
+    expect(await e.DB.prepare("SELECT role FROM staff WHERE email = 'owner@swamp.test'").first()).toEqual({ role: 'owner' });
     // avec un deuxième propriétaire, on peut rétrograder l'autre
     await http('/admin/staff/role', { form: { email: 'nouvelle@example.com', role: 'owner' } });
     await http('/admin/staff/role', { form: { email: 'nouvelle@example.com', role: 'scanner' } });
@@ -553,13 +553,13 @@ describe('réglages et équipe', () => {
   });
 
   it('un propriétaire d’amorçage retiré de l’équipe n’est pas recréé à sa prochaine visite', async () => {
-    await http('/admin'); // owner@pnk.test devient owner (aucun propriétaire n'existait encore)
-    await http('/admin/staff', { form: { email: 'autre@pnk.test', role: 'owner' } });
-    await loginAs('autre@pnk.test');
-    expect((await http('/admin/staff/delete', { form: { email: 'owner@pnk.test' } })).status).toBe(303);
-    await loginAs('owner@pnk.test');
+    await http('/admin'); // owner@swamp.test devient owner (aucun propriétaire n'existait encore)
+    await http('/admin/staff', { form: { email: 'autre@swamp.test', role: 'owner' } });
+    await loginAs('autre@swamp.test');
+    expect((await http('/admin/staff/delete', { form: { email: 'owner@swamp.test' } })).status).toBe(303);
+    await loginAs('owner@swamp.test');
     expect((await http('/admin')).status).toBe(403);
-    expect(await count("SELECT COUNT(*) AS n FROM staff WHERE email = 'owner@pnk.test'")).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM staff WHERE email = 'owner@swamp.test'")).toBe(0);
   });
 
   it('le journal est lisible par le propriétaire', async () => {
@@ -567,6 +567,6 @@ describe('réglages et équipe', () => {
     await http(`/admin/events/${s.eventId}/status`, { form: { status: 'cancelled' } });
     const html = await (await http('/admin/audit')).text();
     expect(html).toContain('event.status');
-    expect(html).toContain('owner@pnk.test');
+    expect(html).toContain('owner@swamp.test');
   });
 });

@@ -4,7 +4,8 @@
 /** Alphabet Crockford base32 : pas de I, L, O, U (évite les confusions à la saisie manuelle). */
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 export const TICKET_CODE_LENGTH = 16; // 16 x 5 bits = 80 bits d'entropie
-const QR_PREFIX = 'PNK:';
+const QR_PREFIX = 'SWAMP:';
+const LEGACY_QR_PREFIX = 'PNK:';
 
 export function randomBytes(n: number): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(n));
@@ -39,12 +40,18 @@ export function qrPayload(code: string): string {
 }
 
 /**
- * Accepte ce que le scanner ou le clavier renvoie ("PNK:7K3M-9QX2-VD4T-H8NB", espaces, minuscules,
- * O/I/L confondus) et renvoie le code canonique, ou null si ce n'est pas un code PNK valide.
+ * Accepte ce que le scanner ou le clavier renvoie ("SWAMP:7K3M-9QX2-VD4T-H8NB", espaces, minuscules,
+ * O/I/L confondus) et renvoie le code canonique, ou null si ce n'est pas un code The Swamp valide.
  */
 export function normalizeTicketCode(input: string): string | null {
   let s = String(input ?? '').trim().toUpperCase();
-  if (s.startsWith(QR_PREFIX)) s = s.slice(QR_PREFIX.length);
+  // Accepte aussi le préfixe des billets de test émis avant le renommage (« PNK: »), pour ne pas les rendre inutilisables.
+  for (const prefix of [QR_PREFIX, LEGACY_QR_PREFIX]) {
+    if (s.startsWith(prefix)) {
+      s = s.slice(prefix.length);
+      break;
+    }
+  }
   s = s.replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
   if (s.length !== TICKET_CODE_LENGTH) return null;
   for (const ch of s) if (!ALPHABET.includes(ch)) return null;

@@ -1,7 +1,18 @@
-# Questions ouvertes — ce qu'il faut décider pour terminer PNK
+# Questions ouvertes — ce qu'il faut décider pour terminer The Swamp
 
 Chaque question indique **ce que j'ai supposé en attendant** (le comportement actuel), pour que tu puisses juste dire « OK » quand
 c'est bon. Les 🔴 bloquent la mise en vente réelle, les 🟠 changent le résultat, les 🟢 sont du confort.
+
+
+## ✅ Décidé pendant la passe du 7 décembre 2026
+- **Nom** : la billetterie s’appelle **The Swamp** partout (site, back-office, emails, factures, QR). Logo : `img/logoTheSWMP.jpeg`.
+- **Charte** : mise en page calquée sur le site de l’organisation (fenêtres à bordure franche, ombres décalées bleues, bandeau « prochain concert », mode nuit). Polices système (Arial / Arial Black), plus de police téléchargée hors Courier Prime.
+- **Conditions générales** : rédigées en FR (référence), EN et NL, intégrées au site (`/cgu`). **À faire relire par un avocat belge avant la vente.** Les coordonnées viennent des réglages, jamais du code.
+- **Contact juridique** : `legal@…` renseigné comme « Email pour les demandes légales » (réglage). Le contact général reste l’email de contact.
+- **Revente** : un billet peut être revendu, mais jamais à un prix supérieur à son prix d’achat, frais de transaction compris, **sans aucune marge** (article 10 des conditions, FR/EN/NL). Confirmé par le propriétaire.
+- **Pas de note de crédit pour le moment** : la facture d’une commande remboursée reste marquée « REMBOURSÉE ». Les conditions n’en parlent plus.
+- **Paiements sans commande** : un paiement reçu que plus aucune commande ne porte est rattaché à une commande encore ouverte, ou remboursé automatiquement. La décision est dans le journal d’audit.
+- **Restent ouverts** : politique de confidentialité détaillée (les données sont résumées dans les conditions), validation juridique, relecture de la mention TVA.
 
 ## ✅ Déjà répondu
 
@@ -28,7 +39,7 @@ c'est bon. Les 🔴 bloquent la mise en vente réelle, les 🟠 changent le rés
 
 ### Qu'est-ce que Mollie ?
 Mollie est une société néerlandaise (UE) qui **encaisse les paiements en ligne** à la place de l'ASBL : Bancontact, cartes, Apple Pay, Google Pay, Wero… Le client paie
-sur une page Mollie sécurisée (PNK ne voit jamais de numéro de carte) et Mollie verse l'argent sur le compte bancaire de l'ASBL.
+sur une page Mollie sécurisée (The Swamp ne voit jamais de numéro de carte) et Mollie verse l'argent sur le compte bancaire de l'ASBL.
 - **Coût** (barème Belgique consulté le 2026-11-19, à revérifier) : pas d'abonnement ; **0,39 €** par Bancontact, **1,80 % + 0,25 €** par carte européenne.
   Un billet à 15 € payé par carte ≈ 0,52 € de frais.
 - **À créer** : un compte sur mollie.com au nom de l'ASBL (nom légal, n° BCE, IBAN, pièce d'identité d'un représentant légal). **Mode test gratuit d'abord** :
@@ -77,8 +88,8 @@ Dans les deux cas, **je ne déploie rien sans que tu me le demandes explicitemen
 
 ## 🟢 Confort / plus tard
 
-17. **Titulaire du copyright** dans `LICENSE`/en-têtes : j'ai mis « PNK contributors » (neutre). Un nom (toi ? l'asso ?) à y mettre ?
-18. **Dépôt GitHub** : créé en **public** sous ton compte (AGPL-3.0). Le nom `PNK` te convient ? Souhaites-tu l'héberger plutôt dans une organisation ?
+17. **Titulaire du copyright** dans `LICENSE`/en-têtes : j'ai mis « The Swamp contributors » (neutre). Un nom (toi ? l'asso ?) à y mettre ?
+18. **Dépôt GitHub** : créé en **public** sous ton compte (AGPL-3.0). Le nom `The Swamp` te convient ? Souhaites-tu l'héberger plutôt dans une organisation ?
 19. **Apple Wallet / Google Wallet** (billet dans le portefeuille du téléphone), **codes promo**, **pré-ventes**, **abonnements/pass**, **liste d'attente** : hors périmètre actuel.
 20. **Alertes** : être prévenu (email) si un envoi échoue ou si un webhook de paiement ne passe pas ? Aujourd'hui tout est visible dans la table `email_outbox`/journal mais pas notifié.
 21. **Données personnelles** : durée de conservation (ex. 3 ans), procédure d'effacement sur demande ; inscription newsletter (opt-in) ?
