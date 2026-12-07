@@ -30,7 +30,7 @@ const DEFAULT_SETTINGS: [string, string][] = [
 
 /** Remet la base dans l'état d'une installation neuve (réglages par défaut, aucune donnée). */
 export async function resetData(): Promise<void> {
-  const tables = ['tickets', 'order_items', 'email_outbox', 'orders', 'ticket_types', 'events', 'venues', 'audit_log', 'rate_limits', 'webhook_events', 'staff', 'settings'];
+  const tables = ['tickets', 'order_items', 'email_outbox', 'orders', 'ticket_types', 'events', 'venues', 'audit_log', 'rate_limits', 'webhook_events', 'page_views', 'staff', 'settings'];
   await e.DB.batch([
     ...tables.map((t) => e.DB.prepare(`DELETE FROM ${t}`)),
     ...DEFAULT_SETTINGS.map(([k, v]) => e.DB.prepare('INSERT INTO settings (key, value) VALUES (?1, ?2)').bind(k, v)),

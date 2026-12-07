@@ -29,7 +29,7 @@ POST /e/:slug/checkout
   startCheckout : total = 0 ⇒ fulfillOrder direct ; sinon page de paiement du prestataire (Mollie ; Stripe : session 31 min) → 303
 Mollie ─notification id=tr_…─▶ /webhooks/mollie ─(relit le paiement)─▶ fulfillOrder ┐
 Stripe ──webhook checkout.session.completed──▶ /webhooks/stripe ─▶ fulfillOrder    │
-Retour acheteur GET /o/:token (pending) ──interroge le prestataire──▶ fulfillOrder ├─ idempotent
+Page : POST /o/:token/verify  (pending) ──interroge le prestataire──▶ fulfillOrder ├─ idempotent
                                                                                 ┘
 fulfillOrder : (re-réserve si expiré, sinon remboursement auto) → UPDATE orders SET paid, n° facture
                + INSERT tickets (codes 80 bits) dans UN batch ; puis email (file) billets + facture
@@ -47,6 +47,9 @@ Le QR contient `SWAMP:` + 16 caractères Crockford. Pas de signature : le code (
 3. CSP/CSRF/en-têtes (`src/lib/security.ts`), `no-store` sur le dynamique.
 4. Échec fermé pour toute configuration manquante.
 Détails : `SECURITY.md`.
+
+## Mesure d'audience
+Les pages publiques (accueil, concert, conditions, commande) portent `<img src="/px.gif?p=…">`. `GET /px.gif` fait un `INSERT … ON CONFLICT DO UPDATE` dans `page_views(day, kind, ref)` : une ligne par jour, par type de page et par concert existant. Aucune IP, aucun user-agent, aucun référent, aucun identifiant, aucun témoin. `DNT: 1` ou `Sec-GPC: 1` : rien n'est compté. Une commande en attente (page qui se rafraîchit) n'est pas comptée. Le tableau de bord lit ces totaux (`audienceStats`).
 
 ## Choix et alternatives
 - **REST sans SDK** (Mollie, Stripe) : bundle minuscule, comportement explicite ; interface `PaymentProvider` pour changer de fournisseur (Mollie par défaut : société de l'UE, Bancontact natif).

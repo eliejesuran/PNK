@@ -252,7 +252,7 @@ describe('sélection du fournisseur et configuration', () => {
 });
 
 describe('achat avec Mollie via le site', () => {
-  it('redirige vers Mollie, puis la page de retour confirme le paiement (même sans notification)', async () => {
+  it('redirige vers Mollie, puis la vérification confirme le paiement (même sans notification)', async () => {
     const sim = useMollie();
     const s = await seedEvent({ standardQuota: 10 });
     const token = await buy(s);
@@ -263,6 +263,9 @@ describe('achat avec Mollie via le site', () => {
 
     expect(await (await http(`/o/${token}`)).text()).toContain('On vérifie ton paiement'); // Mollie : encore « open »
     sim.setStatus('tr_sim1', 'paid');
+    // La lecture de la page ne consulte pas Mollie (B-07) : seule la vérification en POST, faite par la page toutes les 5 secondes, confirme.
+    expect(await (await http(`/o/${token}`)).text()).toContain('On vérifie ton paiement');
+    expect((await http(`/o/${token}/verify`, { method: 'POST' })).status).toBe(303);
     expect(await (await http(`/o/${token}`)).text()).toContain('t’es dedans');
     o = await order(token);
     expect(o).toMatchObject({ status: 'paid', provider_payment_id: 'tr_sim1' });

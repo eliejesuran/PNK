@@ -23,10 +23,12 @@ Tourne sur Cloudflare (Workers + D1), logiciel libre sous **GNU AGPL-3.0**.
 - **Scanner d'entrée** (téléphone) : caméra ou saisie du code, anti double passage, compteur d'entrées.
 - **Équipe** : propriétaire / gestionnaire / contrôle (scanner seul).
 
-**Fiabilité** : jamais de survente (même avec des centaines d'achats simultanés), paiement idempotent (webhook + page de retour),
+**Fiabilité** : jamais de survente (même avec des centaines d'achats simultanés), paiement idempotent (webhook + vérification du retour, en POST),
 numérotation des factures sans trou, remboursement automatique si un paiement arrive trop tard, paiement reçu sans commande rattaché ou remboursé automatiquement, emails mis en file et réessayés.
 
 **Pages légales** : conditions générales d’utilisation et de vente intégrées au site (`/cgu`, FR / EN / NL). Les coordonnées de l’organisation et le contact juridique se règlent dans le back-office (Réglages). Le texte est un modèle : il doit être relu par un avocat avant la vente.
+
+**Mesure d’audience** : un compteur anonyme de pages vues (accueil, concerts, conditions, commande), par jour et par type de page. Aucun témoin, aucune adresse IP, aucun identifiant ; le signal « Ne pas suivre » est respecté. Les totaux s’affichent au tableau de bord. Aucun outil tiers.
 
 **Stabilité** : une suite de tests de rafale et de requêtes mal formées tourne avec `npm run check`. Pour un test de charge sur une instance lancée : `node scripts/stress.mjs http://127.0.0.1:8787 --seconds 30 --concurrency 20`.
 

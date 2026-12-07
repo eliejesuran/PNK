@@ -73,7 +73,14 @@
   // Impression automatique : <body data-autoprint>
   if (document.body.dataset.autoprint) window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });
 
-  // Rafraîchissement automatique de la page "paiement en cours" : <body data-refresh="3">
+  // Page « paiement en cours » : <body data-verify-url="…" data-refresh="5">. La vérification se fait en POST (jamais en GET) :
+  // le prestataire est interrogé, puis la page se recharge. Sans JavaScript, le bouton « Vérifier mon paiement » fait la même chose.
+  var verifyUrl = document.body.dataset.verifyUrl;
   var r = parseInt(document.body.dataset.refresh || '0', 10);
-  if (r > 0) setTimeout(function () { window.location.reload(); }, r * 1000);
+  var reload = function () { window.location.reload(); };
+  if (verifyUrl) {
+    setTimeout(function () { fetch(verifyUrl, { method: 'POST', credentials: 'same-origin' }).then(reload, reload); }, (r > 0 ? r : 5) * 1000);
+  } else if (r > 0) {
+    setTimeout(reload, r * 1000);
+  }
 })();

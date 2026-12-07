@@ -74,6 +74,7 @@ export const en: Dict = {
   'order.cancelled_text': 'You have not been charged.',
   'order.refunded_title': 'Order refunded',
   'order.refunded_text': 'This order was refunded: the tickets are no longer valid.',
+  'order.verify': 'Check my payment',
   'order.retry': 'Start over',
   'order.print': 'Print tickets',
   'order.invoice': 'Invoice',

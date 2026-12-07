@@ -10,7 +10,8 @@ import { setFlash, takeFlash } from '../lib/flash';
 import { parseEuroToCents, parseRatePercentToBp } from '../lib/money';
 import { baseUrlOf } from '../lib/security';
 import { clampInt, clean, cleanHttpUrl, cleanMultiline, slugify } from '../lib/text';
-import { localInputToUtcIso } from '../lib/time';
+import { dayKey, localInputToUtcIso } from '../lib/time';
+import { audienceStats } from '../services/audience';
 import { audit } from '../services/audit';
 import { getEventById, getVenue, listAllEvents, listVenues, ticketTypesWithStock, uniqueSlug } from '../services/events';
 import { setupGaps } from '../services/settings';
@@ -61,6 +62,9 @@ adminRoutes.get('/admin', async (c) => {
   const sinceIso = days ? new Date(now.getTime() - days * 86400_000).toISOString() : null;
 
   const d = await dashboard(db, { sinceIso, eventId, tz: s.timezone, nowIso: now.toISOString(), defaultDays: days ?? 90 });
+  // Audience : mêmes bornes en jours calendaires (aujourd’hui compris) ; « Depuis le début » = toutes les dates.
+  const sinceDay = days ? dayKey(new Date(now.getTime() - (days - 1) * 86400_000).toISOString(), s.timezone) : null;
+  const audience = await audienceStats(db, sinceDay);
   const events = await eventStats(db, new Date(now.getTime() - 12 * 3600_000).toISOString(), eventId);
   const types = eventId ? await typeStats(db, eventId) : [];
   const recent = await db
@@ -84,6 +88,7 @@ adminRoutes.get('/admin', async (c) => {
   return c.html(
     <DashboardView
       lastError={lastError}
+      audience={audience}
       a={adminCtx(c)}
       d={d}
       events={events}

@@ -6,6 +6,7 @@ import type { AppEnv } from '../env';
 import { isDev } from '../env';
 import { isLang, t } from '../i18n';
 import { isOrderToken, qrPayload } from '../lib/ids';
+import { DEFAULT_TZ, dayKey } from '../lib/time';
 import { qrPng } from '../lib/qr';
 import { MissingSecretError, baseUrlOf, ipHash, verifyTurnstile } from '../lib/security';
 import { clampInt, clean, cleanMultiline, isEmail, redactForLog } from '../lib/text';
@@ -21,6 +22,7 @@ import {
   rateLimited,
   startCheckout,
 } from '../services/orders';
+import { countPageView, parsePixel } from '../services/audience';
 import { providerFor } from '../services/payments';
 import { invoiceNumber, type EventWithVenue } from '../services/types';
 import { resolveCgu } from '../legal';
@@ -188,24 +190,11 @@ publicRoutes.get('/o/:token', async (c) => {
   const token = c.req.param('token');
   if (!isOrderToken(token)) return notFound(c);
   const env = c.env;
-  let order = await getOrderByToken(env.DB, token);
+  const order = await getOrderByToken(env.DB, token);
   if (!order) return notFound(c);
   const cancelled = c.req.query('cancelled') === '1';
 
-  // Filet de sécurité : si le webhook tarde, on demande directement au fournisseur si c'est payé.
-  if (order.status === 'pending' && order.provider_session_id && !cancelled) {
-    const provider = providerFor(env, order.provider);
-    if (provider && provider.name !== 'mock') {
-      try {
-        const st = await provider.retrieveSession(order.provider_session_id);
-        if (st.paid) await fulfillOrder(env, order.id, { baseUrl: baseUrlOf(env, c.req.raw), providerPaymentId: st.paymentId, waiter: c.executionCtx });
-        else if (st.expired) await cancelOrder(env, order, 'expired');
-        order = (await getOrderByToken(env.DB, token)) ?? order;
-      } catch (e) {
-        console.error('retrieveSession failed', order.id, redactForLog(e instanceof Error ? e.message : String(e)));
-      }
-    }
-  }
+  // Lecture seule : aucun appel au prestataire ici (B-07). La vérification d'un paiement en attente se fait en POST, voir /o/:token/verify.
 
   const event = await getEventById(env.DB, order.event_id);
   if (!event) return notFound(c);
@@ -225,6 +214,33 @@ publicRoutes.get('/o/:token', async (c) => {
       autoPrint={c.req.query('print') === '1'}
     />,
   );
+});
+
+/** Vérifications d'un paiement par commande sur 10 minutes : la page se vérifie toutes les 5 secondes, avec de la marge. */
+const VERIFY_PER_ORDER = 150;
+
+// Vérification d'un paiement en attente, auprès du prestataire. Toujours en POST : une lecture de page (GET, HEAD, aperçu de lien,
+// préchargement de navigateur) ne déclenche ni appel au prestataire ni changement d'état (B-07).
+publicRoutes.post('/o/:token/verify', async (c) => {
+  const token = c.req.param('token');
+  if (!isOrderToken(token)) return notFound(c);
+  const env = c.env;
+  const order = await getOrderByToken(env.DB, token);
+  if (!order) return notFound(c);
+  if (order.status === 'pending' && order.provider_session_id) {
+    const provider = providerFor(env, order.provider);
+    const limited = await rateLimited(env.DB, `verify:${order.id}`, VERIFY_PER_ORDER, 600);
+    if (provider && provider.name !== 'mock' && !limited) {
+      try {
+        const st = await provider.retrieveSession(order.provider_session_id);
+        if (st.paid) await fulfillOrder(env, order.id, { baseUrl: baseUrlOf(env, c.req.raw), providerPaymentId: st.paymentId, waiter: c.executionCtx });
+        else if (st.expired) await cancelOrder(env, order, 'expired');
+      } catch (e) {
+        console.error('payment verification failed', order.id, redactForLog(e instanceof Error ? e.message : String(e)));
+      }
+    }
+  }
+  return c.redirect(`/o/${token}`, 303);
 });
 
 publicRoutes.post('/o/:token/cancel', async (c) => {
@@ -259,6 +275,22 @@ publicRoutes.get('/q/:file', async (c) => {
   return new Response(png, {
     headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400, immutable', 'X-Robots-Tag': 'noindex' },
   });
+});
+
+// ---------- Pixel de suivi anonyme (first-party) ----------
+// Une image 1×1 transparente. Aucun témoin, aucune adresse IP, aucun identifiant : seulement un compteur par jour et par type
+// de page. Rien n'est compté si le visiteur envoie « Ne pas suivre » (DNT) ou GPC. Le jeton de commande n'est jamais dans l'URL.
+const TRANSPARENT_GIF = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), (ch) => ch.charCodeAt(0));
+
+publicRoutes.get('/px.gif', async (c) => {
+  const gif = () => new Response(TRANSPARENT_GIF, { headers: { 'Content-Type': 'image/gif', 'Cache-Control': 'no-store' } });
+  if (c.req.header('dnt') === '1' || c.req.header('sec-gpc') === '1') return gif();
+  const pixel = parsePixel(c.req.query('p'), c.req.query('e'));
+  if (pixel) {
+    const tz = c.get('settings')?.timezone ?? DEFAULT_TZ;
+    await countPageView(c.env.DB, dayKey(new Date().toISOString(), tz), pixel);
+  }
+  return gif();
 });
 
 // ---------- Faux paiement (développement uniquement) ----------
