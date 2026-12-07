@@ -4,7 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runScheduled } from '../src/index';
 import { envGaps } from '../src/lib/auth';
 import type { Env } from '../src/env';
-import { createOrder, expireStaleOrders, refundOrder, startCheckout } from '../src/services/orders';
+import {
+  closeExpiredProviderSessions,
+  createOrder,
+  expireStaleOrders,
+  MAX_CLOSE_ATTEMPTS,
+  refundOrder,
+  startCheckout,
+} from '../src/services/orders';
 import { getEventById } from '../src/services/events';
 import { getSettings } from '../src/services/settings';
 import { getProvider } from '../src/services/payments';
@@ -22,7 +29,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
-  for (const k of ['PAYMENT_PROVIDER', 'MOLLIE_API_KEY', 'BASE_URL', 'ENVIRONMENT']) {
+  for (const k of ['PAYMENT_PROVIDER', 'MOLLIE_API_KEY', 'STRIPE_SECRET_KEY', 'BASE_URL', 'ENVIRONMENT']) {
     if (saved[k] === undefined) delete env[k];
     else env[k] = saved[k];
   }
@@ -441,15 +448,24 @@ describe('achat avec Mollie via le site', () => {
 
 /** Base dont les requêtes correspondantes échouent (panne ciblée) ; les autres passent. */
 function failOn(db: D1Database, match: (sql: string) => boolean): D1Database {
+  const boom = () => Promise.reject(new Error('panne de base (test)'));
   return new Proxy(db, {
     get(target, prop) {
       if (prop === 'prepare') {
         return (sql: string) => {
           if (!match(sql)) return target.prepare(sql);
-          const boom = () => Promise.reject(new Error('panne de base (test)'));
-          const stmt = { bind: () => stmt, run: boom, first: boom, all: boom, raw: boom };
+          const stmt: Record<string, unknown> = { panne: true };
+          stmt.bind = () => stmt;
+          stmt.run = boom;
+          stmt.first = boom;
+          stmt.all = boom;
+          stmt.raw = boom;
           return stmt as unknown as D1PreparedStatement;
         };
+      }
+      if (prop === 'batch') {
+        return (stmts: D1PreparedStatement[]) =>
+          (stmts as unknown as { panne?: boolean }[]).some((x) => x.panne) ? boom() : target.batch(stmts);
       }
       const value = Reflect.get(target, prop, target);
       return typeof value === 'function' ? value.bind(target) : value;
@@ -610,5 +626,165 @@ describe('rapprochement des paiements inconnus (B-02)', () => {
     for (let i = 0; i < 121; i++) statuses.push((await webhook(`tr_flood${i}`)).status);
     expect(statuses.slice(0, 120).every((st) => st === 200)).toBe(true);
     expect(statuses[120]).toBe(503);
+  });
+});
+
+// ---------- Fermeture des paiements expirés (B-05) ----------
+
+/** Réservation expirée dont le paiement chez le prestataire est encore ouvert (identifiant donné). */
+async function expiredWithSession(s: Seed, sessionId: string, provider = 'mollie') {
+  const { order: placed } = await openOrder(s, 1);
+  await e.DB.prepare("UPDATE orders SET status = 'expired', provider = ?3, provider_session_id = ?2 WHERE id = ?1")
+    .bind(placed.id, sessionId, provider)
+    .run();
+  return placed.id;
+}
+
+/** Mollie qui refuse de fermer les paiements dont l'identifiant commence par un des préfixes donnés (panne ciblée). */
+function closeStub(failing: string[]) {
+  const calls: string[] = [];
+  const f = fakeFetch((c: Call) => {
+    const m = /^\/v2\/payments\/(tr_\w+)$/.exec(new URL(c.url).pathname);
+    if (c.method === 'DELETE' && m) {
+      calls.push(m[1]!);
+      if (failing.some((p) => m[1]!.startsWith(p))) return json({ status: 500, title: 'Internal Server Error', detail: 'down' }, 500);
+      return json({ id: m[1], status: 'canceled' });
+    }
+    return json({}, 404);
+  });
+  vi.stubGlobal('fetch', f.fn);
+  return calls;
+}
+
+describe('fermeture des paiements expirés : file équitable et abandon (B-05)', () => {
+  it('des fermetures qui échouent sans cesse ne bloquent pas les autres paiements', async () => {
+    env.PAYMENT_PROVIDER = 'mollie';
+    env.MOLLIE_API_KEY = 'test_close';
+    const s = await seedEvent({ standardQuota: 100 });
+    for (let i = 0; i < 22; i++) await expiredWithSession(s, `tr_bad${i}`); // les plus anciens : ils occupent toute la première tranche
+    for (let i = 0; i < 3; i++) await expiredWithSession(s, `tr_good${i}`);
+    const calls = closeStub(['tr_bad']);
+    expect(await closeExpiredProviderSessions(e)).toBe(0); // premier passage : les vingt premiers échouent
+    expect(await closeExpiredProviderSessions(e)).toBe(3); // deuxième passage : les trois bons passent
+    expect(await count('SELECT COUNT(*) AS n FROM orders WHERE provider_closed = 1')).toBe(3);
+    expect(calls.filter((c) => c.startsWith('tr_good')).length).toBe(3);
+  });
+
+  it('un paiement qui ne peut jamais être fermé est abandonné après MAX_CLOSE_ATTEMPTS essais, avec trace au journal', async () => {
+    env.PAYMENT_PROVIDER = 'mollie';
+    env.MOLLIE_API_KEY = 'test_close';
+    await expiredWithSession(await seedEvent(), 'tr_bad_only');
+    const calls = closeStub(['tr_bad']);
+    for (let i = 0; i < MAX_CLOSE_ATTEMPTS; i++) await closeExpiredProviderSessions(e);
+    expect(calls.length).toBe(MAX_CLOSE_ATTEMPTS);
+    expect(await count('SELECT provider_close_attempts AS n FROM orders')).toBe(MAX_CLOSE_ATTEMPTS);
+    expect(await closeExpiredProviderSessions(e)).toBe(0);
+    expect(calls.length).toBe(MAX_CLOSE_ATTEMPTS); // plus aucun essai après l'abandon
+    expect(await count("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'payment.close_abandoned'")).toBe(1);
+  });
+
+  it('un prestataire non configuré compte comme un essai : il ne bloque pas non plus la file', async () => {
+    env.PAYMENT_PROVIDER = 'mollie';
+    env.MOLLIE_API_KEY = 'test_close';
+    delete env.STRIPE_SECRET_KEY; // aucune clé Stripe : les commandes Stripe ne peuvent pas être fermées
+    const s = await seedEvent({ standardQuota: 100 });
+    for (let i = 0; i < 22; i++) await expiredWithSession(s, `cs_orphan${i}`, 'stripe');
+    for (let i = 0; i < 3; i++) await expiredWithSession(s, `tr_good${i}`);
+    closeStub([]);
+    expect(await closeExpiredProviderSessions(e)).toBe(0);
+    expect(await closeExpiredProviderSessions(e)).toBe(3);
+  });
+
+  it('Stripe : une session introuvable (404) est tenue pour fermée, sans nouvel essai', async () => {
+    env.PAYMENT_PROVIDER = 'stripe';
+    env.STRIPE_SECRET_KEY = 'sk_test_close';
+    const id = await expiredWithSession(await seedEvent(), 'cs_gone', 'stripe');
+    const f = fakeFetch((c: Call) =>
+      c.method === 'POST' && c.url.endsWith('/v1/checkout/sessions/cs_gone/expire')
+        ? json({ error: { code: 'resource_missing', message: 'No such checkout session' } }, 404)
+        : json({}, 404),
+    );
+    vi.stubGlobal('fetch', f.fn);
+    expect(await closeExpiredProviderSessions(e)).toBe(1);
+    expect(await count('SELECT provider_closed AS n FROM orders WHERE id = ' + id)).toBe(1);
+  });
+});
+
+// ---------- Remboursements : verrou et reprise après interruption (B-06) ----------
+
+/** Base dont la finalisation d'un remboursement échoue : panne après le remboursement chez le prestataire. */
+const failFinish = (db: D1Database) => failOn(db, (sql) => sql.startsWith("UPDATE orders SET status = 'refunded'"));
+
+/** Commande payée chez Mollie (un billet par place), prête à être remboursée. */
+async function paidOrder(s: Seed) {
+  const sim = useMollie();
+  const token = await buy(s);
+  sim.setStatus('tr_sim1', 'paid');
+  expect((await webhook('tr_sim1')).status).toBe(200);
+  return { sim, placed: await order(token) };
+}
+
+describe('remboursements : verrou et reprise après interruption (B-06)', () => {
+  it('panne pendant la finalisation : Mollie a remboursé, la commande reste sous verrou, la tâche planifiée la termine', async () => {
+    const { sim, placed } = await paidOrder(await seedEvent({ standardQuota: 10 }));
+    const broken = { ...e, DB: failFinish(e.DB) } as Env;
+    const r = await refundOrder(broken, placed, 'owner@swamp.test');
+    expect(r.ok).toBe(false);
+    expect(sim.refunds.length).toBe(1); // remboursé chez Mollie
+    expect(await byId(placed.id)).toMatchObject({ status: 'paid' });
+    expect((await byId(placed.id)).refund_started_at).not.toBeNull(); // verrou posé, pas encore levé
+    // le verrou a plus de 5 minutes : la tâche planifiée reprend le remboursement
+    await e.DB.prepare("UPDATE orders SET refund_started_at = '2000-01-01T00:00:00.000Z' WHERE id = ?1").bind(placed.id).run();
+    expect((await runScheduled(e)).refunds).toBe(1);
+    expect(await byId(placed.id)).toMatchObject({ status: 'refunded', refund_started_at: null });
+    expect(sim.refunds.length).toBe(1); // pas de second remboursement chez Mollie
+    expect(await count("SELECT COUNT(*) AS n FROM tickets WHERE order_id = ?1 AND status = 'void'", placed.id)).toBe(2);
+    expect(await count("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'order.refund'")).toBe(1);
+  });
+
+  it('deux demandes simultanées : un seul remboursement chez Mollie, une seule finalisation', async () => {
+    const { sim, placed } = await paidOrder(await seedEvent({ standardQuota: 10 }));
+    const [a, b] = await Promise.all([refundOrder(e, placed, 'un@swamp.test'), refundOrder(e, placed, 'deux@swamp.test')]);
+    expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
+    expect(sim.refunds.length).toBe(1);
+    expect(await byId(placed.id)).toMatchObject({ status: 'refunded', refund_started_at: null });
+    expect(await count("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'order.refund'")).toBe(1);
+  });
+
+  it('un remboursement en cours (verrou frais) bloque toute autre demande', async () => {
+    const { sim, placed } = await paidOrder(await seedEvent({ standardQuota: 10 }));
+    await e.DB.prepare('UPDATE orders SET refund_started_at = ?2 WHERE id = ?1').bind(placed.id, new Date().toISOString()).run();
+    const r = await refundOrder(e, placed, 'owner@swamp.test');
+    expect(r.ok).toBe(false);
+    expect(sim.refunds.length).toBe(0);
+  });
+
+  it('Mollie refuse : rien n’est modifié, le verrou est levé, un nouvel essai réussit', async () => {
+    const { sim, placed } = await paidOrder(await seedEvent({ standardQuota: 10 }));
+    sim.state.down = true;
+    const r1 = await refundOrder(e, placed, 'owner@swamp.test');
+    expect(r1.ok).toBe(false);
+    expect(r1.ok === false && r1.error).toContain('refusé');
+    expect(await byId(placed.id)).toMatchObject({ status: 'paid', refund_started_at: null });
+    expect(await count("SELECT COUNT(*) AS n FROM tickets WHERE order_id = ?1 AND status = 'valid'", placed.id)).toBe(2);
+    sim.state.down = false;
+    expect((await refundOrder(e, await byId(placed.id), 'owner@swamp.test')).ok).toBe(true);
+    expect(await byId(placed.id)).toMatchObject({ status: 'refunded' });
+    expect(sim.refunds.length).toBe(1);
+  });
+
+  it('reprise interrompue : tant que Mollie ne répond pas, la tâche planifiée réessaie au passage suivant', async () => {
+    const { sim, placed } = await paidOrder(await seedEvent({ standardQuota: 10 }));
+    await refundOrder({ ...e, DB: failFinish(e.DB) } as Env, placed, 'owner@swamp.test');
+    const stale = () => e.DB.prepare("UPDATE orders SET refund_started_at = '2000-01-01T00:00:00.000Z' WHERE id = ?1").bind(placed.id).run();
+    sim.state.down = true;
+    await stale();
+    expect((await runScheduled(e)).refunds).toBe(0);
+    expect((await byId(placed.id)).status).toBe('paid');
+    sim.state.down = false;
+    await stale();
+    expect((await runScheduled(e)).refunds).toBe(1);
+    expect((await byId(placed.id)).status).toBe('refunded');
+    expect(sim.refunds.length).toBe(1);
   });
 });

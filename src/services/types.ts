@@ -80,6 +80,10 @@ export interface OrderRow {
   provider_session_id: string | null;
   provider_payment_id: string | null;
   provider_closed: number;
+  /** Essais de fermeture chez le prestataire (B-05). */
+  provider_close_attempts: number;
+  /** Début du remboursement en cours : verrou de 5 min, repris par la tâche planifiée (B-06). */
+  refund_started_at: string | null;
   provider_error: string;
   checkout_url: string | null;
   email: string;

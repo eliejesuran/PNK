@@ -13,7 +13,7 @@ import { opsRoutes } from './routes/admin-ops';
 import { publicRoutes } from './routes/public';
 import { webhookRoutes } from './routes/webhooks';
 import { flushOutbox } from './services/mail';
-import { closeExpiredProviderSessions, expireStaleOrders, purgeOldRateLimits } from './services/orders';
+import { closeExpiredProviderSessions, expireStaleOrders, purgeOldRateLimits, resumeInterruptedRefunds } from './services/orders';
 import { ErrorView } from './views/errors';
 
 const app = new Hono<AppEnv>();
@@ -89,13 +89,15 @@ app.onError((err, c) => {
   }
 });
 
-export async function runScheduled(env: Env): Promise<{ expired: number; mailed: number; closed: number }> {
+export async function runScheduled(env: Env): Promise<{ expired: number; mailed: number; closed: number; refunds: number }> {
   const now = new Date();
   const expired = await expireStaleOrders(env.DB, now.toISOString());
   const mailed = await flushOutbox(env, now.toISOString());
   const closed = await closeExpiredProviderSessions(env);
+  // Remboursements restés à moitié faits (verrou expiré) : on les termine (B-06).
+  const refunds = await resumeInterruptedRefunds(env, now);
   await purgeOldRateLimits(env.DB, now.getTime());
-  return { expired, mailed, closed };
+  return { expired, mailed, closed, refunds };
 }
 
 export default {

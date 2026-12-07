@@ -175,3 +175,10 @@ Si un paiement arrive chez le prestataire pour une commande que la billetterie n
 
 Chaque décision est dans le journal d'audit (back-office → Journal, actions `payment.*`). Les paiements sans la marque de la billetterie ne sont jamais touchés.
 
+## Migrations à appliquer (décembre 2026)
+
+- `0006` : renommage (valeurs par défaut « PNK » seulement).
+- `0007` : suivi des fermetures de paiements expirés (B-05) et verrou des remboursements (B-06). La tâche planifiée termine les remboursements interrompus.
+
+Vérifier les migrations en attente : `npx wrangler d1 migrations list DB --remote -c wrangler.local.jsonc`.
+

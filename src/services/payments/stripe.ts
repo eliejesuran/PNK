@@ -100,8 +100,8 @@ export class StripeProvider implements PaymentProvider {
     try {
       await this.call('POST', `/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, {});
     } catch (e) {
-      // Déjà expirée ou payée : rien à faire.
-      if (e instanceof PaymentError && e.status === 400) return;
+      // Déjà expirée, payée ou introuvable (clés changées ?) : rien à fermer, et inutile de réessayer indéfiniment (B-05).
+      if (e instanceof PaymentError && (e.status === 400 || e.status === 404)) return;
       throw e;
     }
   }
