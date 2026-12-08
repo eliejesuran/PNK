@@ -21,7 +21,7 @@ Tourne sur Cloudflare (Workers + D1), logiciel libre sous **GNU AGPL-3.0**.
 - **Caisse / invités** : vente à l'entrée (espèces, terminal) et listes d'invités → billets générés et imprimés tout de suite.
 - **Commandes** : recherche, remboursement, renvoi d'email. **Rapports** + exports CSV (Excel). **Journal d'audit**.
 - **Scanner d'entrée** (téléphone) : caméra ou saisie du code, anti double passage, compteur d'entrées.
-- **Équipe** : propriétaire / gestionnaire / contrôle (scanner seul).
+- **Équipe** : propriétaire / gestionnaire / contrôle (scanner seul). Chaque compte a un nom, une note, peut être suspendu et avoir une fin d'accès.
 
 **Fiabilité** : jamais de survente (même avec des centaines d'achats simultanés), paiement idempotent (webhook + vérification du retour, en POST),
 numérotation des factures sans trou, remboursement automatique si un paiement arrive trop tard, paiement reçu sans commande rattaché ou remboursé automatiquement, emails mis en file et réessayés.

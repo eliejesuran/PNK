@@ -20,7 +20,7 @@
 npm run dev                  # wrangler dev sur http://localhost:8787 (copier .dev.vars.example -> .dev.vars d'abord)
 npm run db:reset:local       # LOCAL : supprime l'état local, migrations + données de démo (seed/dev.sql)
 npm run db:migrate:local     # migrations locales seules (sans effacer)
-npm run check                # tsc --noEmit + vitest (≈ 10 s, 259 tests) + essais du scanner (node --test)
+npm run check                # tsc --noEmit + vitest (≈ 10 s, 266 tests) + essais du scanner (node --test)
 npm run build:assets         # recopie polices Courier Prime + jsQR dans public/assets (fichiers commités)
 node scripts/stress.mjs http://127.0.0.1:8787 --seconds 30 --concurrency 20   # charge + stabilité (lecture seule)
 npx wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc          # prod : voir docs/DEPLOY.md
@@ -33,7 +33,7 @@ npx wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc          # 
 | `src/env.ts` | Types des bindings et variables (`Env`, `Vars`, `Role`) |
 | `src/ctx.ts` | Langue, réglages, `viewCtx()` (nom affiché, contact juridique, lien des conditions = `/cgu` par défaut) |
 | `src/middleware.tsx` | `requireRole(min)` : identité Access → ligne `staff` → rôle |
-| `src/lib/auth.ts` | JWT Cloudflare Access (RS256), auth dev sur localhost, `resolveStaff`, `envGaps` |
+| `src/lib/auth.ts` | JWT Cloudflare Access (RS256), auth dev sur localhost, `resolveStaff` (refus : inconnu, suspendu, fin d'accès), `isActiveStaff`, `envGaps` |
 | `src/lib/security.ts` | CSP, en-têtes, anti-CSRF (Origin / Sec-Fetch-Site), hash d'IP, Turnstile |
 | `src/lib/{ids,money,time,qr,text,flash,form}.ts` | codes billets (préfixe QR `SWAMP:`, `PNK:` accepté), centimes / TVA, fuseaux, QR, CSV sûr, flash |
 | `src/services/orders.ts` | **Cœur** : `createOrder` (réservation atomique), `startCheckout`, `fulfillOrder`, `refundOrder` (verrou) + `resumeInterruptedRefunds`, `expireStaleOrders`, `closeExpiredProviderSessions` (file, `MAX_CLOSE_ATTEMPTS`), `rateLimited` |
@@ -49,7 +49,7 @@ npx wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc          # 
 | `src/views/layout.tsx` | gabarits : `Page` (public), `AdminPage`, `Brand`, `NightToggle`, `Ticker`, footer (raison sociale, BCE, liens) |
 | `src/views/public.tsx`, `legal.tsx`, `admin.tsx`, `admin2.tsx`, `errors.tsx` | JSX des pages ; accueil en « fenêtres » (`.win`) |
 | `src/i18n/` | `fr.ts` (référence, définit `Dict`), `en.ts`, `nl.ts`, `index.ts` |
-| `migrations/` | `0001` schéma ; `0002` petit texte ; `0003` n° d'entreprise ; `0004` `provider_closed` ; `0005` `provider_error` ; `0006` renommage (valeurs par défaut « PNK » seulement) ; **`0007` `provider_close_attempts` (B-05) et `refund_started_at` (B-06)** ; **`0008` `page_views`** (compteur anonyme de pages vues) |
+| `migrations/` | `0001` schéma ; `0002` petit texte ; `0003` n° d'entreprise ; `0004` `provider_closed` ; `0005` `provider_error` ; `0006` renommage (valeurs par défaut « PNK » seulement) ; **`0007` `provider_close_attempts` (B-05) et `refund_started_at` (B-06)** ; **`0008` `page_views`** (compteur anonyme de pages vues) ; **`0009` comptes d'équipe** (`name`, `note`, `disabled_at`, `access_until`) |
 | `public/assets/swamp.css` | toute la mise en page (public, back-office, scanner, impression) |
 | `public/assets/theme.js` | mode nuit (`data-theme="night"`, `localStorage` `swamp_theme`) ; chargé bloquant dans `<head>` |
 | `public/assets/app.js`, `scan.js` | confirmations, double envoi, quantités, scanner caméra / saisie, vérification automatique d'un paiement en attente (POST, B-07) |
@@ -78,6 +78,7 @@ npx wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc          # 
 17. **Fermeture des paiements expirés** : file triée par `provider_close_attempts` puis id ; après `MAX_CLOSE_ATTEMPTS` (24) la commande n'est plus retentée (trace `payment.close_abandoned`). Un prestataire non configuré compte comme un essai. Un 404 Stripe ou Mollie = rien à fermer.
 18. **Lecture sans effet (B-07)** : `GET` et `HEAD` sur `/o/:token` ne changent rien et n'appellent jamais le prestataire. Un paiement en attente se vérifie par `POST /o/:token/verify` (la page le demande toutes les 5 s ; sans JavaScript, un bouton) : au plus 150 vérifications par commande sur 10 minutes, origine contrôlée par `sameOriginOnly`. Toute action qui interroge un prestataire ou change un état est un POST.
 19. **Mesure d'audience anonyme (pixel first-party)** : `/px.gif?p=<type>[&e=<concert>]` ajoute une vue à `page_views(day, kind, ref)`. Types : `home`, `event` (concert existant seulement), `cgu`, `order`. Ni adresse IP, ni user-agent, ni référent, ni identifiant, ni témoin ; jamais de jeton de commande dans l'URL ; rien n'est compté si `DNT: 1` ou `Sec-GPC: 1` ; une commande en attente (page qui se rafraîchit) n'est pas comptée. Pas d'outil tiers de mesure sans bandeau de consentement et nouvelle version des CGU (voir `docs/QUESTIONS.md`).
+20. **Accès au back-office (comptes d'équipe)** : `resolveStaff` refuse un compte suspendu (`disabled_at`) ou dont la fin d'accès (`access_until`, `AAAA-MM-JJ`, jour inclus, fuseau du site) est passée. Il reste toujours au moins un propriétaire **actif** : `removesLastActiveOwner` refuse toute modification qui le retirerait (y compris soi-même). Suspendre ou échoir un compte n'efface rien : le journal garde ses actions. Le propriétaire ne peut ni se suspendre, ni limiter son propre accès.
 
 ## 4. Pièges connus
 - **Formulaires illisibles** : `c.req.parseBody()` lève `TypeError` sur un multipart cassé. Le middleware de `src/index.tsx` répond 400 avant les routes. Hono **met en cache** le résultat : relire `parseBody()` ne relit pas le flux.
@@ -145,7 +146,8 @@ Trouvés par le fuzz et les tests de rafale : **un seul 500 réel** (B-01). B-02
 - Domaine d'envoi et Cloudflare Email Service ; rendu des emails.
 - Deux déploiements (`npm run deploy`) par le propriétaire ; Access ; `BOOTSTRAP_OWNERS` en secret.
 - Réglages de production : nom affiché, préfixe SWAMP, contact juridique, n° BCE, TVA.
-- Migration `0008` (compteur de pages vues) à appliquer en production avant le déploiement.
+- Migrations `0008` (compteur de pages vues) et `0009` (comptes d'équipe) à appliquer en production avant le déploiement.
+- Politique Cloudflare Access : choisir « Everyone + code par email » (recommandé, `docs/DEPLOY.md` §4) ou la liste d'emails ; à décider par le propriétaire.
 - Outil de mesure tiers (Google Analytics, Meta…) : non ajouté ; il exige un bandeau de consentement et une nouvelle version des CGU.
 - Démo gh-pages : régénérer après relecture (`npm run db:reset:local` puis le script) ; ne pas pousser sans accord.
 
@@ -157,3 +159,4 @@ Trouvés par le fuzz et les tests de rafale : **un seul 500 réel** (B-01). B-02
 - 2026-12-07 (suite) : B-02 à B-04 corrigés avec tests ; revente plafonnée et pas de note de crédit dans les CGU.
 - 2026-12-07 (suite) : B-05 et B-06 corrigés avec tests (migration 0007).
 - 2026-12-07 (suite) : B-07 corrigé (lecture sans effet, vérification en POST) ; pixel de suivi anonyme et panneau « Audience du site » ; CGU art. 18–19 ; migration 0008.
+- 2026-12-07 (suite) : comptes d'équipe : nom, note, suspension / rétablissement, fin d'accès, garde du dernier propriétaire actif (migration 0009, `test/staff.test.ts`).

@@ -3,7 +3,7 @@
 
 import type { FC } from 'hono/jsx';
 import type { Role } from '../env';
-import { ROLE_LABEL } from '../lib/auth';
+import { ROLE_LABEL, type StaffRow } from '../lib/auth';
 import { formatDateTime } from '../lib/time';
 import { DEFAULT_ORG_NAME, type Settings } from '../services/settings';
 import { Field, Shell, type A } from './admin';
@@ -98,20 +98,28 @@ export const SettingsView: FC<{ a: A; s: Settings; vatPercent: string; errors: s
   </Shell>
 );
 
-// ---------- Équipe ----------
+// ---------- Équipe et comptes ----------
+
+/** AAAA-MM-JJ -> JJ/MM/AAAA. */
+const dateFr = (ymd: string) => ymd.split('-').reverse().join('/');
 
 export const StaffView: FC<{
   a: A;
-  staff: { email: string; role: Role; created_at: string; last_seen_at: string | null }[];
+  staff: StaffRow[];
+  today: string;
   errors: string[];
-}> = ({ a, staff, errors }) => (
+}> = ({ a, staff, today, errors }) => (
   <Shell a={a} title="Équipe">
     <h1>
       <em>Équipe</em>
     </h1>
     <p>
-      Qui peut entrer dans le back-office, et pour quoi faire. La connexion elle-même (email + code) est gérée par Cloudflare
-      Access : il faut aussi y autoriser l’adresse.
+      Qui peut entrer dans le back-office, pour quoi faire, et jusqu’à quand. <strong>Suspendre</strong> bloque l’accès sans rien
+      effacer : le journal reste lisible. La <strong>fin d’accès</strong> bloque automatiquement, le jour indiqué inclus.
+    </p>
+    <p class="hint">
+      La connexion (email + code) passe par Cloudflare Access. Si Access n’accepte que des adresses listées, il faut aussi y ajouter
+      l’adresse ; avec « tout le monde + code par email », cette page suffit.
     </p>
     {errors.length ? (
       <div class="alert err" role="alert">
@@ -122,52 +130,122 @@ export const StaffView: FC<{
       <table class="tbl">
         <thead>
           <tr>
-            <th>Email</th>
+            <th>Personne</th>
             <th>Rôle</th>
+            <th>Accès</th>
             <th>Dernière visite</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
-          {staff.map((m) => (
-            <tr>
-              <td>
-                {m.email} {m.email === a.staff.email ? <span class="chip">toi</span> : null}
-              </td>
-              <td>
-                <form method="post" action="/admin/staff/role" class="inline row-actions">
-                  <input type="hidden" name="email" value={m.email} />
-                  <select name="role" aria-label={`Rôle de ${m.email}`}>
-                    {(['owner', 'manager', 'scanner'] as Role[]).map((r) => (
-                      <option value={r} selected={m.role === r}>
-                        {ROLE_LABEL[r]}
-                      </option>
-                    ))}
-                  </select>
-                  <button class="btn small ghost" type="submit">
-                    Changer
-                  </button>
-                </form>
-              </td>
-              <td>{m.last_seen_at ? formatDateTime(m.last_seen_at, 'fr', a.tz) : 'jamais'}</td>
-              <td>
-                <form method="post" action="/admin/staff/delete" class="inline" data-confirm={`Retirer ${m.email} de l’équipe ?`}>
-                  <input type="hidden" name="email" value={m.email} />
-                  <button class="btn small danger" type="submit">
-                    Retirer
-                  </button>
-                </form>
-              </td>
-            </tr>
-          ))}
+          {staff.map((m, i) => {
+            const isMe = m.email === a.staff.email;
+            const ended = !m.disabled_at && !!m.access_until && m.access_until < today;
+            return (
+              <tr>
+                <td>
+                  {m.name ? (
+                    <>
+                      <strong>{m.name}</strong>
+                      <br />
+                    </>
+                  ) : null}
+                  {m.email} {isMe ? <span class="chip">toi</span> : null}
+                  {m.note ? <div class="hint">{m.note}</div> : null}
+                </td>
+                <td>
+                  <form method="post" action="/admin/staff/role" class="inline row-actions">
+                    <input type="hidden" name="email" value={m.email} />
+                    <select name="role" aria-label={`Rôle de ${m.email}`}>
+                      {(['owner', 'manager', 'scanner'] as Role[]).map((r) => (
+                        <option value={r} selected={m.role === r}>
+                          {ROLE_LABEL[r]}
+                        </option>
+                      ))}
+                    </select>
+                    <button class="btn small ghost" type="submit">
+                      Changer
+                    </button>
+                  </form>
+                </td>
+                <td>
+                  {m.disabled_at ? (
+                    <span class="chip bad">Suspendu</span>
+                  ) : ended ? (
+                    <span class="chip bad">Expiré</span>
+                  ) : (
+                    <span class="chip ok">Actif</span>
+                  )}
+                  <div class="hint">{m.access_until ? `${ended ? 'fin le' : 'jusqu’au'} ${dateFr(m.access_until)}` : 'sans limite'}</div>
+                </td>
+                <td>{m.last_seen_at ? formatDateTime(m.last_seen_at, 'fr', a.tz) : 'jamais'}</td>
+                <td>
+                  <div class="row-actions">
+                    {isMe ? null : (
+                      <form
+                        method="post"
+                        action="/admin/staff/status"
+                        class="inline"
+                        data-once
+                        data-confirm={m.disabled_at ? undefined : `Suspendre l’accès de ${m.email} ?`}
+                      >
+                        <input type="hidden" name="email" value={m.email} />
+                        <input type="hidden" name="action" value={m.disabled_at ? 'reactivate' : 'suspend'} />
+                        <button class="btn small ghost" type="submit">
+                          {m.disabled_at ? 'Rétablir' : 'Suspendre'}
+                        </button>
+                      </form>
+                    )}
+                    <details>
+                      <summary>Modifier</summary>
+                      <form method="post" action="/admin/staff/edit" data-once>
+                        <input type="hidden" name="email" value={m.email} />
+                        <div class="field">
+                          <label for={`edit-name-${i}`}>Nom</label>
+                          <input id={`edit-name-${i}`} name="name" value={m.name} maxlength={100} />
+                        </div>
+                        <div class="field">
+                          <label for={`edit-note-${i}`}>Fonction ou organisation</label>
+                          <input id={`edit-note-${i}`} name="note" value={m.note} maxlength={200} />
+                        </div>
+                        <div class="field">
+                          <label for={`edit-until-${i}`}>Accès jusqu’au</label>
+                          <input id={`edit-until-${i}`} name="access_until" type="date" value={m.access_until ?? ''} />
+                          <div class="hint">Vide = sans limite. Le jour indiqué est inclus.</div>
+                        </div>
+                        <button class="btn small" type="submit">
+                          Enregistrer
+                        </button>
+                      </form>
+                    </details>
+                    {isMe ? null : (
+                      <form method="post" action="/admin/staff/delete" class="inline" data-confirm={`Retirer ${m.email} de l’équipe ?`}>
+                        <input type="hidden" name="email" value={m.email} />
+                        <button class="btn small danger" type="submit">
+                          Retirer
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
     <form method="post" action="/admin/staff" class="panel" data-once>
       <h2>Ajouter quelqu’un</h2>
+      <p class="hint">Si l’adresse existe déjà, sa fiche est mise à jour et son accès rétabli.</p>
       <div class="form-grid">
         <Field id="email" label="Email *">
           <input id="email" name="email" type="email" required maxlength={254} />
+        </Field>
+        <Field id="name" label="Nom">
+          <input id="name" name="name" maxlength={100} />
+        </Field>
+        <Field id="note" label="Fonction ou organisation">
+          <input id="note" name="note" maxlength={200} />
         </Field>
         <Field id="role" label="Rôle">
           <select id="role" name="role">
@@ -175,6 +253,9 @@ export const StaffView: FC<{
             <option value="manager">{ROLE_LABEL.manager} — concerts, salles, commandes, rapports</option>
             <option value="owner">{ROLE_LABEL.owner} — tout, y compris réglages et équipe</option>
           </select>
+        </Field>
+        <Field id="access_until" label="Accès jusqu’au" hint="Vide = sans limite. Le jour indiqué est inclus.">
+          <input id="access_until" name="access_until" type="date" />
         </Field>
       </div>
       <button class="btn" type="submit">

@@ -86,10 +86,12 @@ Avec un nom de domaine, un seul Worker suffit : `SITE_ROLE` vide, application Ac
 Sans ça, `/admin`, `/scan` et `/api/*` répondent **503** (le Worker refuse par sécurité).
 1. Zero Trust → Access → Applications → *Add an application* → **Self-hosted**.
 2. Domaine : `billets.tondomaine.be`, chemins : `/admin*`, `/scan*`, `/api/*` (trois entrées).
-3. Politique *Allow* : les emails de l'équipe (ou ton domaine mail). Méthode de connexion : code à usage unique par email (ou Google).
+3. Politique *Allow*, deux options :
+   - **Recommandée : « Everyone » (tout le monde) avec code à usage unique par email.** The Swamp refuse déjà toute adresse qui n'est pas dans la page *Équipe* : tu ajoutes, suspends ou retires une personne à **un seul endroit**. Vérifie que le code par email est la seule méthode proposée.
+   - Ou les emails de l'équipe (ou ton domaine mail) : il faut alors aussi ajouter et retirer chaque personne dans Access, en plus de *Équipe*.
 4. Durée de session : **≥ 24 h** (sinon le scanner est déconnecté en pleine soirée → « ERREUR » à l'écran).
 5. Récupère l'**Application Audience (AUD) tag** → `ACCESS_AUD`, et ton domaine d'équipe (`xxxx.cloudflareaccess.com`) → `ACCESS_TEAM_DOMAIN`.
-6. Rôles *dans* The Swamp : page **Équipe** (propriétaire / gestionnaire / contrôle). Access dit **qui** tu es, The Swamp dit **ce que tu peux faire**.
+6. Rôles et comptes *dans* The Swamp : page **Équipe** (propriétaire / gestionnaire / contrôle), avec suspension et fin d'accès. Access dit **qui** tu es, The Swamp dit **ce que tu peux faire, et jusqu'à quand**.
 
 ## 5. Paiement : Mollie (par défaut)
 Mollie est une société néerlandaise (UE). Le client paie sur une page Mollie : Bancontact, cartes, Apple Pay, Google Pay, Wero, iDEAL selon ce que tu actives.

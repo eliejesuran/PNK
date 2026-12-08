@@ -14,7 +14,7 @@ Tout fonctionne sans JS sauf le scanner caméra.
 
 ## Modèle de données (`migrations/0001_init.sql`)
 `venues` 1─n `events` 1─n `ticket_types` ; `orders` (n─1 `events`) 1─n `order_items` (n─1 `ticket_types`) ; `orders` 1─n `tickets`.
-Annexes : `settings` (clé/valeur), `staff` (email → rôle), `email_outbox`, `audit_log`, `webhook_events`, `rate_limits`.
+Annexes : `settings` (clé/valeur), `staff` (email → rôle, nom, suspension, fin d'accès), `email_outbox`, `audit_log`, `webhook_events`, `rate_limits`.
 - Montants en **centimes**, TTC ; `orders.vat_rate_bp` fige le taux au moment de l'achat.
 - `orders.status` : `pending → paid → refunded` ; `pending → expired | cancelled` ; `expired|cancelled → paid` si paiement tardif et places libres.
 - `orders.channel` : `online` | `door` (caisse) | `guest` (invitation) ; `payment_method` : `online | cash | terminal | free`.
@@ -43,7 +43,7 @@ Le QR contient `SWAMP:` + 16 caractères Crockford. Pas de signature : le code (
 
 ## Sécurité en couches
 1. Cloudflare Access devant `/admin*`, `/scan*`, `/api/*` (le Worker revérifie le JWT).
-2. `requireRole` : `scanner` < `manager` < `owner`, rôles en base, journal d'audit des actions sensibles.
+2. `requireRole` : `scanner` < `manager` < `owner`, rôles en base, compte suspendu ou échu refusé, journal d'audit des actions sensibles.
 3. CSP/CSRF/en-têtes (`src/lib/security.ts`), `no-store` sur le dynamique.
 4. Échec fermé pour toute configuration manquante.
 Détails : `SECURITY.md`.

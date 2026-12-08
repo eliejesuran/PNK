@@ -4,12 +4,12 @@
 import { Hono } from 'hono';
 import { str, type Body } from '../lib/form';
 import type { AppEnv, Role } from '../env';
-import { hasRole } from '../lib/auth';
+import { ROLE_LABEL, hasRole, isActiveStaff, type StaffRow } from '../lib/auth';
 import { formatTicketCode, normalizeTicketCode } from '../lib/ids';
 import { formatRate, parseRatePercentToBp } from '../lib/money';
 import { baseUrlOf } from '../lib/security';
 import { clean, cleanHttpUrl, cleanMultiline, isEmail, toCsv } from '../lib/text';
-import { isValidTimeZone } from '../lib/time';
+import { dayKey, isValidTimeZone } from '../lib/time';
 import { audit } from '../services/audit';
 import { getEventById, listAllEvents, ticketTypesWithStock } from '../services/events';
 import {
@@ -331,55 +331,148 @@ opsRoutes.post('/admin/settings', async (c) => {
   return back(c, '/admin/settings', 'ok', 'Réglages enregistrés.');
 });
 
-// ---------- Équipe (propriétaire) ----------
+// ---------- Équipe et comptes (propriétaire) ----------
+
+const STAFF_COLS = 'email, role, name, note, disabled_at, access_until, created_at, last_seen_at';
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const LAST_OWNER = 'Il doit rester au moins un propriétaire actif (non suspendu, accès non échu).';
+
+const findStaff = (db: D1Database, email: string) => db.prepare(`SELECT ${STAFF_COLS} FROM staff WHERE email = ?1`).bind(email).first<StaffRow>();
+
+/** Fin d'accès saisie (AAAA-MM-JJ, jour inclus) : vide = sans limite ; refusée si invalide ou déjà passée. */
+function accessUntilOf(raw: string, today: string): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (!raw) return { ok: true, value: null };
+  const d = new Date(`${raw}T00:00:00Z`);
+  if (!DATE_RE.test(raw) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw) {
+    return { ok: false, error: 'Date de fin d’accès invalide.' };
+  }
+  if (raw < today) return { ok: false, error: 'La fin d’accès ne peut pas être dans le passé.' };
+  return { ok: true, value: raw };
+}
+
+/**
+ * Vrai si la modification ferait perdre leur rôle de propriétaire actif au dernier d'entre eux. Le propriétaire qui agit
+ * est toujours actif : seule sa propre modification peut donc poser problème.
+ */
+async function removesLastActiveOwner(db: D1Database, before: StaffRow | null, today: string, after: { role: Role; active: boolean }): Promise<boolean> {
+  if (!before || before.role !== 'owner' || !isActiveStaff(before, today)) return false;
+  if (after.role === 'owner' && after.active) return false;
+  const others = await db
+    .prepare("SELECT COUNT(*) AS n FROM staff WHERE role = 'owner' AND email <> ?1 AND disabled_at IS NULL AND (access_until IS NULL OR access_until >= ?2)")
+    .bind(before.email, today)
+    .first<{ n: number }>();
+  return (others?.n ?? 0) === 0;
+}
 
 opsRoutes.get('/admin/staff', async (c) => {
-  const { results } = await c.env.DB.prepare('SELECT email, role, created_at, last_seen_at FROM staff ORDER BY role, email').all<{ email: string; role: Role; created_at: string; last_seen_at: string | null }>();
-  return c.html(<StaffView a={adminCtx(c)} staff={results} errors={[]} />);
+  const { results } = await c.env.DB.prepare(
+    `SELECT ${STAFF_COLS} FROM staff ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END, email`,
+  ).all<StaffRow>();
+  const today = dayKey(new Date().toISOString(), c.get('settings').timezone);
+  return c.html(<StaffView a={adminCtx(c)} staff={results} today={today} errors={[]} />);
 });
 
-const ownerCount = async (db: D1Database) => (await db.prepare("SELECT COUNT(*) AS n FROM staff WHERE role = 'owner'").first<{ n: number }>())?.n ?? 0;
-
+// Ajout, ou mise à jour d'une personne déjà connue (ce qui rétablit aussi son accès suspendu).
 opsRoutes.post('/admin/staff', async (c) => {
   const db = c.env.DB;
+  const me = c.get('staff')!;
+  const today = dayKey(new Date().toISOString(), c.get('settings').timezone);
   const b = (await c.req.parseBody()) as Body;
   const email = clean(str(b, 'email'), 254).toLowerCase();
   const role = str(b, 'role') as Role;
+  const name = clean(str(b, 'name'), 100);
+  const note = clean(str(b, 'note'), 200);
+  const until = accessUntilOf(clean(str(b, 'access_until'), 10), today);
   if (!isEmail(email)) return back(c, '/admin/staff', 'err', 'Email invalide.');
   if (!ROLES.includes(role)) return back(c, '/admin/staff', 'err', 'Rôle invalide.');
-  const existing = await db.prepare('SELECT role FROM staff WHERE email = ?1').bind(email).first<{ role: Role }>();
-  if (existing?.role === 'owner' && role !== 'owner' && (await ownerCount(db)) <= 1) {
-    return back(c, '/admin/staff', 'err', 'Il doit rester au moins un propriétaire.');
-  }
-  await db.prepare('INSERT INTO staff (email, role) VALUES (?1, ?2) ON CONFLICT(email) DO UPDATE SET role = excluded.role').bind(email, role).run();
-  await audit(db, c.get('staff')!.email, 'staff.set', 'staff', email, { role });
-  return back(c, '/admin/staff', 'ok', `${email} : ${role}. N’oublie pas de l’autoriser dans Cloudflare Access.`);
+  if (!until.ok) return back(c, '/admin/staff', 'err', until.error);
+  if (email === me.email && until.value) return back(c, '/admin/staff', 'err', 'Tu ne peux pas limiter ton propre accès.');
+  const before = await findStaff(db, email);
+  if (await removesLastActiveOwner(db, before, today, { role, active: true })) return back(c, '/admin/staff', 'err', LAST_OWNER);
+  await db
+    .prepare(
+      `INSERT INTO staff (email, role, name, note, access_until, disabled_at) VALUES (?1, ?2, ?3, ?4, ?5, NULL)
+       ON CONFLICT(email) DO UPDATE SET role = excluded.role, name = excluded.name, note = excluded.note,
+         access_until = excluded.access_until, disabled_at = NULL`,
+    )
+    .bind(email, role, name, note, until.value)
+    .run();
+  await audit(db, me.email, 'staff.set', 'staff', email, { role, access_until: until.value, reactivated: !!before?.disabled_at });
+  return back(c, '/admin/staff', 'ok', `${email} : ${ROLE_LABEL[role]}. Si Cloudflare Access filtre les adresses, n’oublie pas de l’y autoriser.`);
 });
 
 opsRoutes.post('/admin/staff/role', async (c) => {
   const db = c.env.DB;
+  const me = c.get('staff')!;
+  const today = dayKey(new Date().toISOString(), c.get('settings').timezone);
   const b = (await c.req.parseBody()) as Body;
   const email = clean(str(b, 'email'), 254).toLowerCase();
   const role = str(b, 'role') as Role;
   if (!ROLES.includes(role)) return back(c, '/admin/staff', 'err', 'Rôle invalide.');
-  const existing = await db.prepare('SELECT role FROM staff WHERE email = ?1').bind(email).first<{ role: Role }>();
-  if (!existing) return back(c, '/admin/staff', 'err', 'Personne introuvable.');
-  if (existing.role === 'owner' && role !== 'owner' && (await ownerCount(db)) <= 1) {
-    return back(c, '/admin/staff', 'err', 'Il doit rester au moins un propriétaire.');
-  }
+  const before = await findStaff(db, email);
+  if (!before) return back(c, '/admin/staff', 'err', 'Personne introuvable.');
+  if (await removesLastActiveOwner(db, before, today, { role, active: isActiveStaff(before, today) })) return back(c, '/admin/staff', 'err', LAST_OWNER);
   await db.prepare('UPDATE staff SET role = ?2 WHERE email = ?1').bind(email, role).run();
-  await audit(db, c.get('staff')!.email, 'staff.role', 'staff', email, { role });
+  await audit(db, me.email, 'staff.role', 'staff', email, { role });
   return back(c, '/admin/staff', 'ok', `Rôle de ${email} modifié.`);
+});
+
+// Suspendre / rétablir : l'accès est coupé (ou rendu) sans rien effacer ; le journal garde les actions de la personne.
+opsRoutes.post('/admin/staff/status', async (c) => {
+  const db = c.env.DB;
+  const me = c.get('staff')!;
+  const today = dayKey(new Date().toISOString(), c.get('settings').timezone);
+  const b = (await c.req.parseBody()) as Body;
+  const email = clean(str(b, 'email'), 254).toLowerCase();
+  const action = str(b, 'action');
+  if (action !== 'suspend' && action !== 'reactivate') return back(c, '/admin/staff', 'err', 'Action inconnue.');
+  if (email === me.email) return back(c, '/admin/staff', 'err', 'Tu ne peux pas modifier ton propre accès ici.');
+  const before = await findStaff(db, email);
+  if (!before) return back(c, '/admin/staff', 'err', 'Personne introuvable.');
+  if (action === 'suspend') {
+    if (await removesLastActiveOwner(db, before, today, { role: before.role, active: false })) return back(c, '/admin/staff', 'err', LAST_OWNER);
+    await db.prepare('UPDATE staff SET disabled_at = ?2 WHERE email = ?1').bind(email, new Date().toISOString()).run();
+    await audit(db, me.email, 'staff.suspend', 'staff', email);
+    return back(c, '/admin/staff', 'ok', `Accès de ${email} suspendu. Son historique reste dans le journal.`);
+  }
+  await db.prepare('UPDATE staff SET disabled_at = NULL WHERE email = ?1').bind(email).run();
+  await audit(db, me.email, 'staff.reactivate', 'staff', email);
+  const ended = !!before.access_until && before.access_until < today;
+  return back(c, '/admin/staff', 'ok', `Accès de ${email} rétabli.${ended ? ' Sa fin d’accès est passée : prolonge-la.' : ''}`);
+});
+
+// Nom, note et fin d'accès.
+opsRoutes.post('/admin/staff/edit', async (c) => {
+  const db = c.env.DB;
+  const me = c.get('staff')!;
+  const today = dayKey(new Date().toISOString(), c.get('settings').timezone);
+  const b = (await c.req.parseBody()) as Body;
+  const email = clean(str(b, 'email'), 254).toLowerCase();
+  const name = clean(str(b, 'name'), 100);
+  const note = clean(str(b, 'note'), 200);
+  const before = await findStaff(db, email);
+  if (!before) return back(c, '/admin/staff', 'err', 'Personne introuvable.');
+  const raw = clean(str(b, 'access_until'), 10);
+  // Une fin déjà passée reste acceptée si on ne la change pas (modifier le nom d'un compte échu).
+  const until = raw === (before.access_until ?? '') ? { ok: true as const, value: before.access_until } : accessUntilOf(raw, today);
+  if (!until.ok) return back(c, '/admin/staff', 'err', until.error);
+  if (email === me.email && until.value !== before.access_until) return back(c, '/admin/staff', 'err', 'Tu ne peux pas limiter ton propre accès.');
+  const active = isActiveStaff({ disabled_at: before.disabled_at, access_until: until.value }, today);
+  if (await removesLastActiveOwner(db, before, today, { role: before.role, active })) return back(c, '/admin/staff', 'err', LAST_OWNER);
+  await db.prepare('UPDATE staff SET name = ?2, note = ?3, access_until = ?4 WHERE email = ?1').bind(email, name, note, until.value).run();
+  await audit(db, me.email, 'staff.edit', 'staff', email, { access_until: until.value });
+  return back(c, '/admin/staff', 'ok', `Fiche de ${email} mise à jour.`);
 });
 
 opsRoutes.post('/admin/staff/delete', async (c) => {
   const db = c.env.DB;
   const me = c.get('staff')!;
+  const today = dayKey(new Date().toISOString(), c.get('settings').timezone);
   const email = clean(str((await c.req.parseBody()) as Body, 'email'), 254).toLowerCase();
   if (email === me.email) return back(c, '/admin/staff', 'err', 'Tu ne peux pas te retirer toi-même.');
-  const existing = await db.prepare('SELECT role FROM staff WHERE email = ?1').bind(email).first<{ role: Role }>();
-  if (!existing) return back(c, '/admin/staff', 'err', 'Personne introuvable.');
-  if (existing.role === 'owner' && (await ownerCount(db)) <= 1) return back(c, '/admin/staff', 'err', 'Il doit rester au moins un propriétaire.');
+  const before = await findStaff(db, email);
+  if (!before) return back(c, '/admin/staff', 'err', 'Personne introuvable.');
+  if (await removesLastActiveOwner(db, before, today, { role: before.role, active: false })) return back(c, '/admin/staff', 'err', LAST_OWNER);
   await db.prepare('DELETE FROM staff WHERE email = ?1').bind(email).run();
   await audit(db, me.email, 'staff.remove', 'staff', email);
   return back(c, '/admin/staff', 'ok', `${email} retiré de l’équipe.`);
