@@ -51,7 +51,6 @@ export const HomeView: FC<Ctx & { events: HomeEvent[]; currency: string }> = ({ 
           <img src={LOGO_SRC} alt="" width="240" height="240" />
         </div>
         <div class="hero-text">
-          <p class="kicker">{t(lang, 'home.kicker')}</p>
           <h1 id="hero-title">{org.name}</h1>
           <p class="tag">{t(lang, 'home.tagline')}</p>
         </div>

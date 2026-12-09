@@ -70,6 +70,26 @@
     refresh();
   }
 
+  // Caisse : une catégorie NIP (<option data-free>) est toujours une invitation gratuite. Le mode n'est pas proposé
+  // (le serveur impose « invitation » de toute façon) ; il revient à son choix précédent dès qu'une autre catégorie est prise.
+  var doorType = document.getElementById('type_id');
+  var doorMode = document.getElementById('mode');
+  if (doorType && doorMode && doorType.tagName === 'SELECT') {
+    var forced = false;
+    var remembered = doorMode.value;
+    var syncDoorMode = function () {
+      var opt = doorType.options[doorType.selectedIndex];
+      var free = !!(opt && opt.dataset.free);
+      if (free && !forced) { remembered = doorMode.value; forced = true; }
+      if (!free && forced) { doorMode.value = remembered; forced = false; }
+      if (free) doorMode.value = 'guest';
+      var field = doorMode.closest ? doorMode.closest('.field') : null;
+      if (field) field.hidden = free;
+    };
+    doorType.addEventListener('change', syncDoorMode);
+    syncDoorMode();
+  }
+
   // Impression automatique : <body data-autoprint>
   if (document.body.dataset.autoprint) window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });
 

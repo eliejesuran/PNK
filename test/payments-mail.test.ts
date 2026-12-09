@@ -126,10 +126,10 @@ describe('achat avec Stripe (API simulée) via le site', () => {
     expect(expiresAt).toBeLessThan(Date.parse(o.expires_at!));
 
     // retour de l'acheteur : la lecture de la page ne consulte pas Stripe (B-07) ; la vérification en POST confirme le paiement
-    expect(await (await http(`/o/${o.token}`)).text()).not.toContain('Je bent erbij.');
+    expect(await (await http(`/o/${o.token}`)).text()).not.toContain('je bent erbij.');
     expect((await http(`/o/${o.token}/verify`, { method: 'POST' })).status).toBe(303);
     const page = await (await http(`/o/${o.token}`)).text();
-    expect(page).toContain('Je bent erbij.');
+    expect(page).toContain('je bent erbij.');
     const paid = (await e.DB.prepare('SELECT * FROM orders').first<OrderRow>())!;
     expect(paid).toMatchObject({ status: 'paid', provider_payment_id: 'pi_77' });
     expect(await count('SELECT COUNT(*) AS n FROM tickets')).toBe(2);

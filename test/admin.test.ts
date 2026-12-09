@@ -143,6 +143,18 @@ describe('gestion des concerts', () => {
     expect(await (await http('/')).text()).toContain('/e/bruit-blanc-les-cafards');
   });
 
+  it('un deuxième concert créé puis publié apparaît dans « Concert et catégorie » de la caisse', async () => {
+    const venueId = await createVenue();
+    await http('/admin/events', { form: eventForm(venueId, { title: 'Premier concert', slug: 'premier-concert' }) });
+    await http('/admin/events', { form: eventForm(venueId, { title: 'Deuxième concert', slug: 'deuxieme-concert' }) });
+    const second = (await e.DB.prepare("SELECT id FROM events WHERE slug = 'deuxieme-concert'").first<{ id: number }>())!;
+    expect((await http(`/admin/events/${second.id}/status`, { form: { status: 'published' } })).status).toBe(303);
+    const page = await (await http('/admin/door')).text();
+    expect(page).toContain('Premier concert (brouillon) — Standard'); // brouillon : listé, invitations seulement
+    expect(page).toContain('Deuxième concert — Standard');
+    expect(page).toContain('Deuxième concert — NIP');
+  });
+
   it('NIP = « Not Very Important Person » : invitations gratuites réservées au back-office', async () => {
     const venueId = await createVenue();
     // le formulaire de création propose le petit texte déjà rempli, et aucun prix pour NIP
@@ -322,6 +334,40 @@ describe('caisse et invités', () => {
     const again = await http('/admin/door', { form: { type_id: String(s.nipId), qty: '7', mode: 'guest' } });
     expect(again.status).toBe(409);
     expect(await again.text()).toContain('Plus assez de places');
+  });
+
+  it('une catégorie NIP est toujours gratuite : le mode « espèces » ne compte pas, et le formulaire le masque', async () => {
+    const s = await seedEvent();
+    await e.DB.prepare('UPDATE ticket_types SET online = 0 WHERE id = ?1').bind(s.nipId).run();
+    const page = await (await http('/admin/door')).text();
+    expect(page).toContain(`value="${s.nipId}" data-free="1"`);
+    expect(page).not.toContain(`value="${s.standardId}" data-free`);
+    const res = await http('/admin/door', { form: { type_id: String(s.nipId), qty: '2', mode: 'cash' } });
+    expect(res.status).toBe(303);
+    const o = (await e.DB.prepare('SELECT * FROM orders').first<OrderRow>())!;
+    expect(o).toMatchObject({ channel: 'guest', payment_method: 'free', total_cents: 0, invoice_seq: null });
+    expect(await count("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'guest.issue'")).toBe(1);
+  });
+
+  it('la caisse liste les concerts en brouillon (invitations seulement) et pas les annulés', async () => {
+    const draft = await seedEvent({ status: 'draft', slug: 'brouillon-caisse' });
+    const cancelled = await seedEvent({ status: 'cancelled', slug: 'annule-caisse' });
+    const page = await (await http('/admin/door')).text();
+    expect(page).toContain('(brouillon)');
+    expect(page).toContain(`value="${draft.standardId}"`);
+    expect(page).not.toContain(`value="${cancelled.standardId}"`);
+    expect((await http('/admin/door', { form: { type_id: String(cancelled.standardId), qty: '1', mode: 'guest' } })).status).toBe(400);
+
+    // invitation gratuite possible avant publication…
+    expect((await http('/admin/door', { form: { type_id: String(draft.standardId), qty: '2', mode: 'guest' } })).status).toBe(303);
+    // …mais pas de vente en espèces ni par carte
+    const sale = await http('/admin/door', { form: { type_id: String(draft.standardId), qty: '1', mode: 'cash' } });
+    expect(sale.status).toBe(400);
+    expect(await sale.text()).toContain('en brouillon');
+    expect(await count("SELECT COUNT(*) AS n FROM orders WHERE channel = 'door'")).toBe(0);
+    // une fois publié, la vente en espèces passe
+    await e.DB.prepare("UPDATE events SET status = 'published' WHERE id = ?1").bind(draft.eventId).run();
+    expect((await http('/admin/door', { form: { type_id: String(draft.standardId), qty: '1', mode: 'cash' } })).status).toBe(303);
   });
 
   it('refuse les saisies invalides', async () => {

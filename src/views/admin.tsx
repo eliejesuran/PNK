@@ -1164,7 +1164,7 @@ export const OrderDetailView: FC<{
 export const DoorView: FC<{
   a: A;
   events: { id: number; title: string; starts_at: string }[];
-  types: (TicketTypeStock & { event_title: string })[];
+  types: (TicketTypeStock & { event_title: string; draft?: boolean })[];
   errors: string[];
 }> = ({ a, events, types, errors }) => (
   <Shell a={a} title="Caisse et invités">
@@ -1173,8 +1173,8 @@ export const DoorView: FC<{
     </h1>
     <p>
       Vends des places à l’entrée (espèces, terminal) ou génère des billets d’invitation gratuits. Les billets sont créés tout de
-      suite, avec QR code, et prêts à imprimer. Pour les places <b>NIP</b> (jamais en vente en ligne), choisis la catégorie NIP et le mode
-      « Invitation gratuite ».
+      suite, avec QR code, et prêts à imprimer. Les places <b>NIP</b> (jamais en vente en ligne) sont toujours gratuites : il suffit de
+      choisir la catégorie. Un concert en brouillon apparaît ici, mais ne se vend qu’en invitations tant qu’il n’est pas publié.
     </p>
     {errors.length ? (
       <div class="alert err" role="alert">
@@ -1189,8 +1189,9 @@ export const DoorView: FC<{
           <Field id="type_id" label="Concert et catégorie" hint="Les places restantes sont indiquées">
             <select id="type_id" name="type_id" required>
               {types.map((t) => (
-                <option value={String(t.id)}>
-                  {t.event_title} — {t.name_fr} ({eur(a, t.price_cents)}, reste {t.available})
+                <option value={String(t.id)} data-free={t.online === 0 ? '1' : undefined}>
+                  {t.event_title}
+                  {t.draft ? ' (brouillon)' : ''} — {t.name_fr} ({t.online === 0 ? 'gratuit' : eur(a, t.price_cents)}, reste {t.available})
                 </option>
               ))}
             </select>
