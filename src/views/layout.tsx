@@ -107,7 +107,6 @@ export const Page: FC<PropsWithChildren<PageProps>> = ({ lang, title, descriptio
       </a>
       <header class="top">
         <Brand name={org.name} />
-        <p class="top-meta">{t(lang, 'home.kicker')}</p>
         <div class="top-tools">
           <NightToggle lang={lang} />
           <nav class="langs" aria-label={t(lang, 'lang.label')}>

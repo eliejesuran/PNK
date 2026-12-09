@@ -202,6 +202,7 @@ input[type='datetime-local'], input[type='date'], input[type='tel'], input[type=
 textarea { min-height: 7rem; resize: vertical; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--blue); box-shadow: 4px 4px 0 var(--blue); }
 .field { margin: 0 0 1rem; }
+.field[hidden] { display: none; }
 .hint { font-size: 0.85rem; color: var(--mute); margin-top: 0.25rem; }
 .check { display: flex; gap: 0.6rem; align-items: flex-start; font-weight: 400; cursor: pointer; }
 .check input { width: 1.3rem; height: 1.3rem; margin-top: 0.15rem; accent-color: var(--blue); flex: none; }

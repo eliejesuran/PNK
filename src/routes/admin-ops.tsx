@@ -122,14 +122,17 @@ opsRoutes.post('/admin/orders/:id/refund', async (c) => {
 
 // ---------- Caisse / invités ----------
 
-/** Concerts publiés à venir (ou commencés depuis moins de 12 h) et leurs catégories avec stock : page « Caisse / invités ». */
+/**
+ * Concerts à venir (publiés, ou en brouillon : une invitation gratuite reste possible) et leurs catégories avec stock :
+ * page « Caisse / invités ». Les annulés n'y figurent pas.
+ */
 async function doorChoices(db: D1Database) {
   const now = new Date().toISOString();
   const { results: events } = await db
-    .prepare("SELECT id, title, starts_at FROM events WHERE status = 'published' AND starts_at >= ?1 ORDER BY starts_at")
+    .prepare("SELECT id, title, starts_at, status FROM events WHERE status IN ('published', 'draft') AND starts_at >= ?1 ORDER BY starts_at")
     .bind(new Date(Date.now() - 12 * 3600_000).toISOString())
-    .all<{ id: number; title: string; starts_at: string }>();
-  const types = (await Promise.all(events.map(async (e) => (await ticketTypesWithStock(db, e.id, now)).map((t) => ({ ...t, event_title: e.title }))))).flat();
+    .all<{ id: number; title: string; starts_at: string; status: string }>();
+  const types = (await Promise.all(events.map(async (e) => (await ticketTypesWithStock(db, e.id, now)).map((t) => ({ ...t, event_title: e.title, draft: e.status === 'draft' }))))).flat();
   return { events, types };
 }
 
@@ -158,10 +161,18 @@ opsRoutes.post('/admin/door', async (c) => {
   if (!['cash', 'terminal', 'guest'].includes(mode)) return fail('Mode invalide.');
   if (!Number.isInteger(qty) || qty < 1 || qty > 100) return fail('Quantité invalide (1 à 100).');
   if (email && !isEmail(email)) return fail('Email invalide.');
-  const tt = Number.isInteger(typeId) ? await db.prepare('SELECT event_id FROM ticket_types WHERE id = ?1').bind(typeId).first<{ event_id: number }>() : null;
+  const tt = Number.isInteger(typeId)
+    ? await db.prepare('SELECT event_id, online FROM ticket_types WHERE id = ?1').bind(typeId).first<{ event_id: number; online: number }>()
+    : null;
   if (!tt) return fail('Catégorie introuvable.');
   const event = await getEventById(db, tt.event_id);
-  if (!event || event.status !== 'published') return fail('Ce concert n’est pas publié.');
+  if (!event || event.status === 'cancelled') return fail('Ce concert est annulé.');
+  // Une catégorie hors vente en ligne (NIP) est toujours une invitation gratuite : le mode choisi ne compte pas.
+  const effective = tt.online === 0 ? 'guest' : mode;
+  // Un concert en brouillon ne se vend pas (espèces ni carte) ; les invitations gratuites restent possibles.
+  if (event.status !== 'published' && effective !== 'guest') {
+    return fail('Ce concert est en brouillon : publie-le pour vendre des places en caisse. Les invitations gratuites restent possibles.');
+  }
   const types = await db.prepare('SELECT * FROM ticket_types WHERE event_id = ?1').bind(event.id).all();
 
   const res = await createOrder(db, {
@@ -172,8 +183,8 @@ opsRoutes.post('/admin/door', async (c) => {
     email,
     name,
     lang: settings.default_lang,
-    channel: mode === 'guest' ? 'guest' : 'door',
-    paymentMethod: mode === 'guest' ? 'free' : (mode as 'cash' | 'terminal'),
+    channel: effective === 'guest' ? 'guest' : 'door',
+    paymentMethod: effective === 'guest' ? 'free' : (effective as 'cash' | 'terminal'),
     createdBy: staff.email,
   });
   if (!res.ok) {
@@ -182,7 +193,7 @@ opsRoutes.post('/admin/door', async (c) => {
   }
   const out = await fulfillOrder(env, res.order.id, { baseUrl: baseUrlOf(env, c.req.raw), waiter: c.executionCtx });
   if (out.kind !== 'paid' && out.kind !== 'already') return fail('Les billets n’ont pas pu être émis.');
-  await audit(db, staff.email, mode === 'guest' ? 'guest.issue' : 'door.sale', 'order', res.order.id, { qty, mode, event: event.id });
+  await audit(db, staff.email, effective === 'guest' ? 'guest.issue' : 'door.sale', 'order', res.order.id, { qty, mode: effective, event: event.id });
   return c.redirect(`/o/${res.order.token}?print=1`, 303);
 });
 
